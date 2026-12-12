@@ -2505,11 +2505,28 @@
     kabalikatLanguageSelect.disabled = true;
     answer.textContent = copy.loading;
     try {
-      const { data: result, error } = await supabaseClient.functions.invoke("kabalikat-ai", {
-        body: { action: "chat", question, language }
+      const { data: sessionData, error: sessionError } = await supabaseClient.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+      if (sessionError || !accessToken) {
+        throw new Error("Your One Cainta session expired. Sign in again before using KABALIKAT AI.");
+      }
+      const response = await fetch(`${DEFAULT_CONFIG.url}/functions/v1/kabalikat-ai`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "apikey": DEFAULT_CONFIG.anonKey,
+          "Authorization": `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({ action: "chat", question, language }),
       });
-      if (error || result?.error || !result?.answer) {
-        throw new Error(result?.error || error?.message || "No answer was returned.");
+      let result = null;
+      try {
+        result = await response.json();
+      } catch {
+        result = null;
+      }
+      if (!response.ok || result?.error || !result?.answer) {
+        throw new Error(result?.error || `KABALIKAT AI returned HTTP ${response.status}.`);
       }
       answer.innerHTML = `<p>${escapeHTML(result.answer)}</p>`;
       if (result.source === "verified-local-directory-unavailable") {
