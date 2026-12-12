@@ -145,6 +145,73 @@
   const kabalikatNudge = document.getElementById("kabalikat-nudge");
   const kabalikatChatPanel = document.getElementById("kabalikat-chat-panel");
   const kabalikatChatClose = document.getElementById("kabalikat-chat-close");
+  const kabalikatLanguageSelect = document.getElementById("kabalikat-chat-language");
+  const kabalikatChatQuestion = document.getElementById("kabalikat-chat-question");
+  const kabalikatSuggestions = document.getElementById("kabalikat-suggestions");
+  const kabalikatLanguageCopy = {
+    en: {
+      title: "Preparedness & safety",
+      intro: "Ask about disaster preparedness. You can type in English or Filipino.",
+      languageLabel: "Response language",
+      suggestionsTitle: "Suggested questions",
+      suggestionsLabel: "Suggested questions",
+      questionLabel: "What would you like to ask?",
+      placeholder: "Type your question here...",
+      submit: "Ask KABALIKAT AI",
+      disclaimer: "AI responses are general guidance, not emergency service. Call 911 if someone is in immediate danger.",
+      closeLabel: "Close KABALIKAT AI",
+      loading: "KABALIKAT AI is preparing a safety response…",
+      errorPrefix: "KABALIKAT AI is unavailable: ",
+      errorToastPrefix: "KABALIKAT AI could not answer: ",
+      suggestions: [
+        "What should I pack in an emergency go-bag?",
+        "What should I do during an earthquake?",
+        "How can I prepare for floods or typhoons?",
+        "How do I make a family emergency plan?",
+      ],
+    },
+    fil: {
+      title: "Paghahanda at kaligtasan",
+      intro: "Magtanong tungkol sa kahandaan sa sakuna. Maaari kang mag-type sa Filipino o English.",
+      languageLabel: "Wika ng sagot",
+      suggestionsTitle: "Mga mungkahing tanong",
+      suggestionsLabel: "Mga mungkahing tanong",
+      questionLabel: "Ano ang gusto mong itanong?",
+      placeholder: "I-type ang tanong mo rito...",
+      submit: "Itanong kay KABALIKAT AI",
+      disclaimer: "Pangkalahatang gabay lamang ang sagot ng AI, hindi ito serbisyong pang-emergency. Tumawag sa 911 kapag may agarang panganib.",
+      closeLabel: "Isara ang KABALIKAT AI",
+      loading: "Inihahanda ng KABALIKAT AI ang gabay sa kaligtasan…",
+      errorPrefix: "Hindi available ang KABALIKAT AI: ",
+      errorToastPrefix: "Hindi nasagot ng KABALIKAT AI: ",
+      suggestions: [
+        "Ano ang dapat ilagay sa emergency go-bag?",
+        "Ano ang dapat gawin kapag lumindol?",
+        "Paano maghanda sa baha o bagyo?",
+        "Paano gumawa ng family emergency plan?",
+      ],
+    },
+  };
+  function currentKabalikatLanguage() {
+    return kabalikatLanguageSelect.value === "fil" ? "fil" : "en";
+  }
+  function applyKabalikatLanguage() {
+    const language = currentKabalikatLanguage();
+    const copy = kabalikatLanguageCopy[language];
+    document.querySelectorAll("[data-kabalikat-copy]").forEach(element => {
+      const key = element.dataset.kabalikatCopy;
+      if (typeof copy[key] === "string") element.textContent = copy[key];
+    });
+    kabalikatChatQuestion.placeholder = copy.placeholder;
+    kabalikatChatClose.setAttribute("aria-label", copy.closeLabel);
+    kabalikatSuggestions.setAttribute("aria-label", copy.suggestionsLabel);
+    kabalikatSuggestions.querySelectorAll("[data-kabalikat-suggestion]").forEach((button, index) => {
+      const question = copy.suggestions[index];
+      button.textContent = question;
+      button.dataset.kabalikatSuggestion = question;
+    });
+  }
+  applyKabalikatLanguage();
   function dismissKabalikatNudge() {
     if (kabalikatNudgeStartTimer !== null) window.clearTimeout(kabalikatNudgeStartTimer);
     if (kabalikatNudgeTimer !== null) window.clearTimeout(kabalikatNudgeTimer);
@@ -2373,11 +2440,14 @@
     const submit = form.querySelector("button[type='submit']");
     const question = String(new FormData(form).get("question") || "").trim();
     if (!answer || !submit || !question) return;
+    const language = currentKabalikatLanguage();
+    const copy = kabalikatLanguageCopy[language];
     submit.disabled = true;
-    answer.textContent = "KABALIKAT AI is preparing a safety response…";
+    kabalikatLanguageSelect.disabled = true;
+    answer.textContent = copy.loading;
     try {
       const { data: result, error } = await supabaseClient.functions.invoke("kabalikat-ai", {
-        body: { action: "chat", question }
+        body: { action: "chat", question, language }
       });
       if (error || result?.error || !result?.answer) {
         throw new Error(error?.message || result?.error || "No answer was returned.");
@@ -2390,10 +2460,11 @@
       }
     } catch (error) {
       console.error("KABALIKAT AI could not answer the resident question:", error);
-      answer.textContent = `KABALIKAT AI is unavailable: ${error.message}`;
-      showToast(`KABALIKAT AI could not answer: ${error.message}`, true);
+      answer.textContent = `${copy.errorPrefix}${error.message}`;
+      showToast(`${copy.errorToastPrefix}${error.message}`, true);
     } finally {
       submit.disabled = false;
+      kabalikatLanguageSelect.disabled = false;
     }
   }
   let residentScenarioTimer = null;
@@ -5252,6 +5323,12 @@
       question.value = suggestion.dataset.kabalikatSuggestion;
       question.focus();
     }
+  });
+  kabalikatLanguageSelect.addEventListener("change", () => {
+    applyKabalikatLanguage();
+    const answer = kabalikatChatPanel.querySelector("[data-kabalikat-chat-answer]");
+    answer.textContent = "";
+    delete answer.dataset.source;
   });
   kabalikatChatPanel.addEventListener("submit", async event => {
     if (!event.target.matches("[data-kabalikat-chat-form]")) return;

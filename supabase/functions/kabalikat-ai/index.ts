@@ -2,6 +2,7 @@ import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supa
 import { scoreAttempt } from "./scoring.ts";
 
 type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
+type ChatLanguage = "en" | "fil";
 type WorkspaceRecord = {
   collection: string;
   record_id: string;
@@ -154,10 +155,10 @@ async function consumeQuota(
   return null;
 }
 
-function safetyInstruction() {
+function safetyInstruction(language: ChatLanguage) {
   return [
     "You are KABALIKAT AI, a disaster-preparedness learning assistant for Cainta, Rizal.",
-    "Use clear, calm Filipino/Taglish unless the user asks for English.",
+    `Respond only in ${language === "fil" ? "Filipino" : "English"}, regardless of the language used in the question. Do not mix languages.`,
     "Give general preparedness education, not a diagnosis, rescue dispatch, or guarantee of safety.",
     "Never invent Cainta evacuation centers, routes, barangay hotlines, officials, alerts, or current conditions.",
     "Use verified local directory facts only when they are explicitly supplied with the question. If none are supplied, say that verified local details are unavailable and direct the user to official Municipality of Cainta/BDRRMC channels. For immediate life-threatening danger, tell them to call 911.",
@@ -168,7 +169,7 @@ function safetyInstruction() {
 }
 
 function localEmergencyDirectoryQuestion(question: string) {
-  return /\b(evacuation cent(?:er|re)s?|shelter|hotlines?|hot line|emergency number|barangay number|pinakamalapit|evacuation site|evacuation route|safe route|routes?|ruta|daan|numero ng emergency|saan lilikas|saan ang evacuation)\b/i
+  return /\b(evacuation cent(?:er|re)s?|shelter|sentro(?: ng)? paglikas|hotlines?|hot line|emergency number|barangay number|pinakamalapit|evacuation site|evacuation route|safe route|routes?|ruta|daan|numero ng emergency|saan lilikas|saan ang evacuation)\b/i
     .test(question);
 }
 
@@ -176,7 +177,39 @@ async function localEmergencyDirectoryAnswer(
   question: string,
   service: SupabaseClient<KabalikatDatabase>,
   origin: string,
+  language: ChatLanguage,
 ) {
+  const copy = language === "fil"
+    ? {
+      empty: "Wala pang tumutugmang impormasyong lokal na beripikado sa directory. Huwag umasa sa hindi beripikadong lokasyon o numero; tingnan ang opisyal na anunsyo ng Cainta/BDRRMC. Kung may agarang panganib sa buhay, tumawag sa 911 at sundin ang tagubilin ng responders.",
+      unavailable: "Pansamantalang hindi available ang beripikadong lokal na directory. Makipag-ugnayan sa opisyal na Cainta/BDRRMC channels; tumawag sa 911 kung may agarang panganib.",
+      hotline: "Hotline",
+      center: "Sentro ng paglikas",
+      barangay: "Barangay",
+      address: "Address",
+      contact: "Contact",
+      details: "Detalye",
+      source: "Opisyal na mapagkukunan",
+      listIntro: "Mga beripikadong lokal na tala mula sa directory:",
+      nearest: " Hindi ko matutukoy kung alin ang pinakamalapit dahil wala akong lokasyon mo; tingnan ang address at kumonsulta sa opisyal na lokal na gabay.",
+      route: " Walang beripikadong ruta sa directory na ito; sundin ang opisyal na lokal na evacuation instructions.",
+      safety: " Sundin ang pinakabagong tagubilin ng responders; tumawag sa 911 kung may agarang panganib.",
+    }
+    : {
+      empty: "There are no matching verified local details in the directory yet. Do not rely on unverified locations or numbers; check official Cainta/BDRRMC announcements. If someone is in immediate danger, call 911 and follow responders' instructions.",
+      unavailable: "The verified local emergency directory is temporarily unavailable. Contact official Cainta/BDRRMC channels; call 911 if someone is in immediate danger.",
+      hotline: "Hotline",
+      center: "Evacuation center",
+      barangay: "Barangay",
+      address: "Address",
+      contact: "Contact",
+      details: "Details",
+      source: "Official source",
+      listIntro: "Verified local directory entries:",
+      nearest: " I can't determine which location is nearest without your location; check the address and consult official local guidance.",
+      route: " No verified route is listed in this directory; follow official local evacuation instructions.",
+      safety: " Follow the latest instructions from responders; call 911 if someone is in immediate danger.",
+    };
   const { data: resources, error } = await service.from("community_emergency_resources")
     .select("resource_type,title,barangay,address,phone,details,source_url")
     .eq("is_verified", true)
@@ -185,11 +218,11 @@ async function localEmergencyDirectoryAnswer(
     .limit(30);
   if (error) {
     console.error("Unable to load verified local emergency resources:", error.message);
-    return jsonResponse(503, { error: "The verified local emergency directory is temporarily unavailable. Contact official Cainta/BDRRMC channels; for immediate danger, call 911." }, origin);
+    return jsonResponse(503, { error: copy.unavailable }, origin);
   }
 
   const asksForHotline = /\b(hotlines?|hot line|emergency number|barangay number|numero ng emergency)\b/i.test(question);
-  const asksForCenter = /\b(evacuation cent(?:er|re)s?|shelter|evacuation site|pinakamalapit|saan lilikas|saan ang evacuation)\b/i.test(question);
+  const asksForCenter = /\b(evacuation cent(?:er|re)s?|shelter|sentro(?: ng)? paglikas|evacuation site|pinakamalapit|saan lilikas|saan ang evacuation)\b/i.test(question);
   const asksForRoute = /\b(evacuation route|safe route|routes?|ruta|daan)\b/i.test(question);
   const matchingResources = (resources || []).filter(resource =>
     (!asksForHotline && !asksForCenter) ||
@@ -198,28 +231,28 @@ async function localEmergencyDirectoryAnswer(
   );
   if (!matchingResources.length) {
     return jsonResponse(200, {
-      answer: "Wala pang tumutugmang impormasyong lokal na beripikado sa directory. Huwag umasa sa hindi beripikadong lokasyon o numero; tingnan ang opisyal na anunsyo ng Cainta/BDRRMC. Kung may agarang panganib sa buhay, tumawag sa 911 at sundin ang tagubilin ng responders.",
+      answer: copy.empty,
       source: "verified-local-directory-empty",
     }, origin);
   }
 
   const asksNearest = /\b(nearest|closest|pinakamalapit)\b/i.test(question);
   const entries = matchingResources.map(resource => [
-    `${resource.resource_type === "hotline" ? "Hotline" : "Evacuation center"}: ${resource.title}`,
-    resource.barangay ? `Barangay: ${resource.barangay}` : "",
-    resource.address ? `Address: ${resource.address}` : "",
-    resource.phone ? `Contact: ${resource.phone}` : "",
-    resource.details ? `Details: ${resource.details}` : "",
-    `Official source: ${resource.source_url}`,
+    `${resource.resource_type === "hotline" ? copy.hotline : copy.center}: ${resource.title}`,
+    resource.barangay ? `${copy.barangay}: ${resource.barangay}` : "",
+    resource.address ? `${copy.address}: ${resource.address}` : "",
+    resource.phone ? `${copy.contact}: ${resource.phone}` : "",
+    resource.details ? `${copy.details}: ${resource.details}` : "",
+    `${copy.source}: ${resource.source_url}`,
   ].filter(Boolean).join(" · "));
   const nearestNote = asksNearest
-    ? " Hindi ko matutukoy kung alin ang pinakamalapit dahil wala akong lokasyon mo; tingnan ang address at kumonsulta sa opisyal na lokal na gabay."
+    ? copy.nearest
     : "";
   const routeNote = asksForRoute
-    ? " Walang beripikadong ruta sa directory na ito; sundin ang opisyal na lokal na evacuation instructions."
+    ? copy.route
     : "";
   return jsonResponse(200, {
-    answer: `Mga beripikadong lokal na tala mula sa directory:\n${entries.join("\n")}${nearestNote}${routeNote} Sundin ang pinakabagong tagubilin ng responders; tumawag sa 911 kung may agarang panganib.`,
+    answer: `${copy.listIntro}\n${entries.join("\n")}${nearestNote}${routeNote}${copy.safety}`,
     source: "verified-local-directory",
   }, origin);
 }
@@ -440,17 +473,25 @@ Deno.serve(async request => {
     if (!question || question.length > 1000) {
       return jsonResponse(400, { error: "Enter a question of 1–1,000 characters." }, origin);
     }
+    const language: ChatLanguage | null = body.language === undefined || body.language === "en"
+      ? "en"
+      : body.language === "fil"
+        ? "fil"
+        : null;
+    if (!language) {
+      return jsonResponse(400, { error: "Choose English or Filipino as the response language." }, origin);
+    }
     if (hasPersonalContactDetails(question)) {
       return jsonResponse(400, { error: "For privacy, remove email addresses and phone numbers before asking." }, origin);
     }
     const quotaError = await consumeQuota(service, userResult.user.id, "chat", origin);
     if (quotaError) return quotaError;
     if (localEmergencyDirectoryQuestion(question)) {
-      return await localEmergencyDirectoryAnswer(question, service, origin);
+      return await localEmergencyDirectoryAnswer(question, service, origin, language);
     }
     try {
       const answer = await generateText(
-        safetyInstruction(),
+        safetyInstruction(language),
         question,
       );
       if (!answer) {
