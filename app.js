@@ -25,6 +25,7 @@
     announcements: "Announcements",
     "system-settings": "System Settings",
     users: "Account Management",
+    notifications: "Notifications",
     "my-sessions": "My Sessions",
     "my-performance": "My Performance",
     "browse-drills": "Learning & Simulation",
@@ -86,7 +87,6 @@
   let emergencyResources = [];
   let workspaceNotifications = [];
   let pushSubscription = null;
-  let notificationCenterOpen = false;
   let supabaseClient = null;
   let currentProfile = null;
   let staffProfiles = [];
@@ -426,8 +426,8 @@
   const roleLabel = role => ({ user: "Resident", staff: "Staff / Instructor", admin: "Admin" })[role] || "Pending";
   const normalizeProfile = profile => profile?.role === "super_admin" ? { ...profile, role: "admin" } : profile;
   function allowedPagesForRole(role) {
-    if (role === "user") return ["dashboard", ...userPortalPages];
-    if (role === "staff") return ["dashboard", "programs", "scenarios", "participants", "evaluations", "reports"];
+    if (role === "user") return ["dashboard", ...userPortalPages, "notifications"];
+    if (role === "staff") return ["dashboard", "programs", "scenarios", "participants", "evaluations", "reports", "notifications"];
     if (role === "admin") return Object.keys(pageTitles).filter(page => !userPortalPages.includes(page));
     return [];
   }
@@ -788,50 +788,87 @@
     if (!currentProfile || !supabaseClient || !navigator.onLine || workspaceOffline) return;
     const { data: notifications, error } = await supabaseClient.from("workspace_notifications")
       .select("id,title,message,entity_type,entity_id,target_page,created_at,read_at")
+      .eq("user_id", currentProfile.id)
       .order("created_at", { ascending: false }).limit(50);
     if (error) {
       console.error("Unable to load workspace notifications:", error);
       if (showError) showToast(`Notifications could not be loaded: ${error.message}`, true);
       return;
     }
-    workspaceNotifications = notifications;
-    renderNotificationCenter();
+    workspaceNotifications = notifications || [];
+    renderNotificationView();
   }
-  function renderNotificationCenter() {
+  function renderNotificationBadge() {
     const unreadCount = workspaceNotifications.filter(item => !item.read_at).length;
     const count = document.getElementById("notification-count");
     const bell = document.getElementById("notification-bell");
-    const center = document.getElementById("notification-center");
-    const list = document.getElementById("notification-center-list");
-    const preferences = document.getElementById("notification-preferences");
-    if (!count || !bell || !center || !list || !preferences) return;
+    if (!count || !bell) return;
     count.textContent = unreadCount > 99 ? "99+" : String(unreadCount);
     count.classList.toggle("hidden", unreadCount === 0);
-    bell.setAttribute("aria-label", unreadCount ? `Notifications, ${unreadCount} unread` : "Notifications");
-    bell.setAttribute("aria-expanded", String(notificationCenterOpen));
-    center.classList.toggle("hidden", !notificationCenterOpen);
-    document.getElementById("notification-mark-all").classList.toggle("hidden", unreadCount === 0);
+    bell.setAttribute("aria-label", unreadCount
+      ? `Open notifications, ${unreadCount} unread`
+      : "Open notifications");
+  }
+  function notificationPreferencesMarkup() {
     const canEnablePush = ["user", "staff"].includes(currentProfile?.role);
     if (!canEnablePush) {
-      preferences.innerHTML = `<p>Notifications for this workspace are shown here.</p>`;
+      return `<p>Phone alerts are unavailable for this role. In-app updates addressed to your account appear below.</p>`;
     } else if (!window.isSecureContext || !("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
-      preferences.innerHTML = `<p class="notification-preference-note">Phone push notifications require an installed app on a supported mobile browser over HTTPS.</p>`;
+      return `<p class="notification-preference-note">Phone push notifications require an installed app on a supported mobile browser over HTTPS.</p>`;
     } else if (Notification.permission === "denied") {
-      preferences.innerHTML = `<p class="notification-preference-note">Notifications are blocked in this browser. Allow them in your device or browser settings, then return here.</p>`;
+      return `<p class="notification-preference-note">Notifications are blocked in this browser. Allow them in your device or browser settings, then return here.</p>`;
     } else if (pushSubscription) {
-      preferences.innerHTML = `<p class="notification-preference-enabled">Phone notifications are enabled on this device.</p><button class="panel-link" type="button" data-action="disable-phone-notifications">Turn off on this device</button>`;
-    } else {
-      preferences.innerHTML = `<p>Get phone alerts for relevant training programs and simulation scenarios.</p><button class="button button-secondary" type="button" data-action="enable-phone-notifications">Enable phone notifications</button>`;
+      return `<p class="notification-preference-enabled">Phone notifications are enabled on this device.</p><button class="button button-secondary" type="button" data-action="disable-phone-notifications">Turn off on this device</button>`;
     }
-    list.innerHTML = workspaceNotifications.map(item => `<button class="notification-center-item${item.read_at ? "" : " is-unread"}" type="button" data-notification-id="${escapeHTML(item.id)}">
-      <span class="notification-center-item-copy"><strong>${escapeHTML(item.title)}</strong><span>${escapeHTML(item.message)}</span><small>${formatDate(String(item.created_at || "").slice(0, 10))} · ${escapeHTML(String(item.created_at || "").slice(11, 16))}</small></span>
-      ${item.read_at ? "" : `<span class="notification-dot" aria-label="Unread"></span>`}
-    </button>`).join("") || `<p class="empty-state">No notifications yet. Relevant training and simulation updates will appear here.</p>`;
+    return `<p>Get phone alerts for relevant updates sent to your account.</p><button class="button button-secondary" type="button" data-action="enable-phone-notifications">Enable phone notifications</button>`;
+  }
+  function renderNotificationsPage() {
+    renderNotificationBadge();
+    const unreadCount = workspaceNotifications.filter(item => !item.read_at).length;
+    const markAllButton = unreadCount
+      ? `<button class="button button-secondary" type="button" data-action="mark-all-notifications-read">Mark all as read</button>`
+      : "";
+    const items = workspaceNotifications.map(item => {
+      const createdAt = String(item.created_at || "");
+      const notificationId = escapeHTML(item.id);
+      return `<article class="notification-card${item.read_at ? "" : " is-unread"}">
+        <div class="notification-copy">
+          <p class="eyebrow">${item.read_at ? "READ UPDATE" : "NEW UPDATE"}</p>
+          <h2>${escapeHTML(item.title)}</h2>
+          <p>${escapeHTML(item.message)}</p>
+          <small><time datetime="${escapeHTML(createdAt)}">${formatDate(createdAt.slice(0, 10))} · ${escapeHTML(createdAt.slice(11, 16))}</time></small>
+        </div>
+        <div class="notification-actions">
+          <button class="button button-secondary" type="button" data-action="view-notification" data-notification-id="${notificationId}">View information</button>
+          <button class="button button-danger" type="button" data-action="delete-notification" data-notification-id="${notificationId}">Delete</button>
+        </div>
+      </article>`;
+    }).join("");
+    const emptyState = navigator.onLine && !workspaceOffline
+      ? `<div class="empty-state"><strong>No notifications yet</strong>Relevant updates for your role will appear here.</div>`
+      : `<div class="empty-state"><strong>Connect to view notifications</strong>Your notification inbox needs an internet connection to load.</div>`;
+    content.innerHTML = `${pageHeader("WORKSPACE · UPDATES", pageTitles.notifications, `Only notifications addressed to your ${roleLabel(currentProfile?.role)} account are shown.`, markAllButton)}
+      <section class="notification-delivery-settings" aria-label="Notification delivery settings">
+        <div><p class="eyebrow">PHONE ALERTS</p><h2>Delivery settings</h2></div>
+        <div class="notification-preferences">${notificationPreferencesMarkup()}</div>
+      </section>
+      <section class="notification-page-list" aria-label="Your notifications">
+        <div class="section-heading"><div><h2>Recent updates</h2><p>${workspaceNotifications.length} notification${workspaceNotifications.length === 1 ? "" : "s"}</p></div></div>
+        <div class="notification-list">${items || emptyState}</div>
+      </section>`;
+  }
+  function renderNotificationView() {
+    renderNotificationBadge();
+    if (currentPage === "notifications") renderNotificationsPage();
   }
   async function markWorkspaceNotificationRead(notificationId = "") {
     const unread = workspaceNotifications.filter(item => !item.read_at &&
       (!notificationId || item.id === notificationId));
     if (!unread.length || !currentProfile || !supabaseClient) return;
+    if (!navigator.onLine || workspaceOffline) {
+      showToast("Updating notification status requires an internet connection.", true);
+      return;
+    }
     const query = supabaseClient.from("workspace_notifications")
       .update({ read_at: new Date().toISOString() })
       .eq("user_id", currentProfile.id)
@@ -848,7 +885,28 @@
     workspaceNotifications = workspaceNotifications.map(item =>
       unread.some(candidate => candidate.id === item.id) ? { ...item, read_at: readAt } : item
     );
-    renderNotificationCenter();
+    renderNotificationView();
+  }
+  async function deleteWorkspaceNotification(notificationId) {
+    const notification = workspaceNotifications.find(item => item.id === notificationId);
+    if (!notification || !currentProfile || !supabaseClient) return;
+    if (!navigator.onLine || workspaceOffline) {
+      showToast("Deleting a notification requires an internet connection.", true);
+      return;
+    }
+    if (!window.confirm("Delete this notification? This cannot be undone.")) return;
+    const { error } = await supabaseClient.from("workspace_notifications")
+      .delete()
+      .eq("id", notification.id)
+      .eq("user_id", currentProfile.id);
+    if (error) {
+      console.error("Unable to delete workspace notification:", error);
+      showToast(`Notification could not be deleted: ${error.message}`, true);
+      return;
+    }
+    workspaceNotifications = workspaceNotifications.filter(item => item.id !== notification.id);
+    renderNotificationView();
+    showToast("Notification deleted.");
   }
   function vapidKeyBytes(value) {
     const padded = value.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(value.length / 4) * 4, "=");
@@ -867,7 +925,7 @@
     try {
       const permission = await Notification.requestPermission();
       if (permission !== "granted") {
-        renderNotificationCenter();
+        renderNotificationView();
         showToast(permission === "denied"
           ? "Allow notifications in your device settings to receive phone alerts."
           : "Phone notifications were not enabled.");
@@ -901,11 +959,11 @@
         throw saveError;
       }
       pushSubscription = subscription;
-      renderNotificationCenter();
+      renderNotificationView();
       showToast("Phone notifications are enabled for this device.");
     } catch (error) {
       console.error("Unable to enable phone notifications:", error);
-      renderNotificationCenter();
+      renderNotificationView();
       showToast(`Phone notifications could not be enabled: ${error.message}`, true);
     }
   }
@@ -918,7 +976,7 @@
       if (error) throw error;
       await pushSubscription.unsubscribe();
       pushSubscription = null;
-      renderNotificationCenter();
+      renderNotificationView();
       showToast("Phone notifications are turned off on this device.");
     } catch (error) {
       console.error("Unable to disable phone notifications:", error);
@@ -933,27 +991,27 @@
       const subscription = await registration.pushManager.getSubscription();
       if (!subscription) {
         pushSubscription = null;
-        renderNotificationCenter();
+        renderNotificationView();
         return;
       }
       const { data: saved, error } = await supabaseClient.from("push_subscriptions")
         .select("endpoint").eq("user_id", currentProfile.id).eq("endpoint", subscription.endpoint).maybeSingle();
       if (error) throw error;
       pushSubscription = saved ? subscription : null;
-      renderNotificationCenter();
+      renderNotificationView();
     } catch (error) {
       console.error("Unable to restore this device's push subscription:", error);
     }
   }
   async function openWorkspaceNotification(notificationId) {
     const notification = workspaceNotifications.find(item => item.id === notificationId);
-    if (!notification) return;
+    if (!notification || !currentProfile) return;
     await markWorkspaceNotificationRead(notificationId);
-    notificationCenterOpen = false;
-    renderNotificationCenter();
     if (allowedPagesForRole(currentProfile?.role).includes(notification.target_page)) {
       currentPage = notification.target_page;
       render();
+    } else {
+      showToast("The information for this notification is not available in your workspace.", true);
     }
   }
   async function syncWorkspaceChanges(propagateErrors = false) {
@@ -1967,7 +2025,7 @@
     } else {
       workspaceNotifications = [];
       pushSubscription = null;
-      renderNotificationCenter();
+      renderNotificationView();
     }
     await updateWorkspaceSyncStatus();
     if (workspaceOffline) {
@@ -2201,7 +2259,7 @@
       </section>
       <section class="content-grid">
         <article class="panel"><div class="panel-header"><h2>My upcoming sessions</h2><button class="panel-link" data-navigate="my-sessions">View my sessions →</button></div><div class="table-wrap"><table><thead><tr><th>Training</th><th>Disaster type</th><th>Date</th><th>Enrollment</th></tr></thead><tbody>${rows || emptyRow(4, "No upcoming sessions yet", "Browse drills and enroll in an available training session.")}</tbody></table></div></article>
-        <article class="panel"><div class="panel-header"><h2>Preparedness updates</h2><button class="panel-link" data-action="open-notification-center">Open notifications →</button></div><div class="role-report-list">${workspaceNotifications.slice(0, 3).map(notification => `<article class="role-report-item"><strong>${escapeHTML(notification.title)}</strong><span>${formatDate(notification.created_at?.slice(0, 10))} · ${escapeHTML(notification.message)}</span>${notification.read_at ? badge("Read") : badge("New")}</article>`).join("") || `<div class="empty-state"><strong>No new updates</strong>Relevant training and simulation updates will appear here.</div>`}</div></article>
+        <article class="panel"><div class="panel-header"><h2>Preparedness updates</h2><button class="panel-link" data-action="open-notifications">Open notifications →</button></div><div class="role-report-list">${workspaceNotifications.slice(0, 3).map(notification => `<article class="role-report-item"><strong>${escapeHTML(notification.title)}</strong><span>${formatDate(notification.created_at?.slice(0, 10))} · ${escapeHTML(notification.message)}</span>${notification.read_at ? badge("Read") : badge("New")}</article>`).join("") || `<div class="empty-state"><strong>No new updates</strong>Relevant training and simulation updates will appear here.</div>`}</div></article>
       </section>
       <h2 class="section-title">Learning & household preparedness</h2>
       <section class="workspace-module-grid" aria-label="Resident preparedness modules">
@@ -3581,6 +3639,7 @@
     if (currentPage === "announcements") renderAnnouncements();
     if (currentPage === "system-settings") renderSystemSettings();
     if (currentPage === "users") renderUsers();
+    if (currentPage === "notifications") renderNotificationsPage();
     if (currentPage === "dashboard" && currentProfile?.role === "admin" && !workspaceOffline && navigator.onLine) loadAdminDashboard();
     content.classList.remove("is-entering");
     void content.offsetWidth;
@@ -4581,21 +4640,10 @@
   const profileMenu = document.getElementById("profile-menu");
   const profileSettingsDialog = document.getElementById("profile-settings-dialog");
   const notificationBell = document.getElementById("notification-bell");
-  const notificationCenter = document.getElementById("notification-center");
   notificationBell.addEventListener("click", () => {
-    notificationCenterOpen = !notificationCenterOpen;
-    renderNotificationCenter();
-    if (notificationCenterOpen) void refreshWorkspaceNotifications();
-  });
-  notificationCenter.addEventListener("click", event => {
-    const action = event.target.closest("[data-action]")?.dataset.action;
-    if (action === "enable-phone-notifications") void enablePhoneNotifications();
-    if (action === "disable-phone-notifications") void disablePhoneNotifications();
-    const notification = event.target.closest("[data-notification-id]");
-    if (notification) void openWorkspaceNotification(notification.dataset.notificationId);
-  });
-  document.getElementById("notification-mark-all").addEventListener("click", () => {
-    void markWorkspaceNotificationRead();
+    currentPage = "notifications";
+    render();
+    void refreshWorkspaceNotifications(true);
   });
   profileMenuTrigger.addEventListener("click", () => {
     const isOpen = profileMenu.classList.toggle("hidden") === false;
@@ -4617,10 +4665,6 @@
       profileMenu.classList.add("hidden");
       profileMenuTrigger.setAttribute("aria-expanded", "false");
     }
-    if (!event.target.closest(".notification-center-wrap") && notificationCenterOpen) {
-      notificationCenterOpen = false;
-      renderNotificationCenter();
-    }
   });
   document.addEventListener("keydown", event => {
     if (event.key !== "Escape") return;
@@ -4628,11 +4672,6 @@
       profileMenu.classList.add("hidden");
       profileMenuTrigger.setAttribute("aria-expanded", "false");
       profileMenuTrigger.focus();
-    }
-    if (notificationCenterOpen) {
-      notificationCenterOpen = false;
-      renderNotificationCenter();
-      notificationBell.focus();
     }
   });
   document.getElementById("profile-settings-close").addEventListener("click", () => profileSettingsDialog.close());
@@ -5141,11 +5180,16 @@
       if (responseTime !== null) void saveResidentAIAssessment(scenario, selectedOption, responseTime, decision, feedback);
     }
     if (button.dataset.action === "cancel-enrollment") void cancelUserEnrollment(button.dataset.participantId);
-    if (button.dataset.action === "open-notification-center") {
-      notificationCenterOpen = true;
-      renderNotificationCenter();
-      void refreshWorkspaceNotifications();
+    if (button.dataset.action === "open-notifications") {
+      currentPage = "notifications";
+      render();
+      void refreshWorkspaceNotifications(true);
     }
+    if (button.dataset.action === "mark-all-notifications-read") void markWorkspaceNotificationRead();
+    if (button.dataset.action === "view-notification") void openWorkspaceNotification(button.dataset.notificationId);
+    if (button.dataset.action === "delete-notification") void deleteWorkspaceNotification(button.dataset.notificationId);
+    if (button.dataset.action === "enable-phone-notifications") void enablePhoneNotifications();
+    if (button.dataset.action === "disable-phone-notifications") void disablePhoneNotifications();
     if (button.dataset.action === "retry-training-emails") {
       if (!canManageWorkspace()) {
         showToast("Only an Admin can retry email alerts.", true);
