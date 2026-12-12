@@ -98,19 +98,21 @@ async function generateText(systemInstruction: string, userPrompt: string) {
   if (!apiKey) return null;
   const configuredModel = Deno.env.get("GEMINI_MODEL");
   const candidateModels = [
-    configuredModel,
     "gemini-3.8-flash",
     "gemini-flash-latest",
     "gemini-2.5-flash",
     "gemini-2.5-flash-lite",
-    "gemini-2.0-flash",
+    configuredModel,
   ].filter((model, index, models): model is string =>
     Boolean(model) &&
     /^[a-zA-Z0-9._-]{1,100}$/.test(model!) &&
-    models.indexOf(model) === index
+    models.indexOf(model) === index &&
+    !model?.startsWith("gemini-2.0") &&
+    !model?.startsWith("gemini-1.")
   );
   let lastStatus = 0;
   let lastDetail = "";
+  const attempts: string[] = [];
   for (const model of candidateModels) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 20_000);
@@ -145,6 +147,7 @@ async function generateText(systemInstruction: string, userPrompt: string) {
         lastStatus = response.status;
         const detail = await response.text();
         lastDetail = detail.slice(0, 500);
+        attempts.push(`${model}: HTTP ${response.status}`);
         console.error(`Gemini model ${model} request failed with status ${response.status}: ${lastDetail}`);
         continue;
       }
@@ -175,7 +178,7 @@ async function generateText(systemInstruction: string, userPrompt: string) {
     }
   }
   throw new Error(lastStatus
-    ? `The Gemini service returned HTTP ${lastStatus}${lastDetail ? `: ${lastDetail}` : "."}`
+    ? `The Gemini service returned HTTP ${lastStatus}. Attempts: ${attempts.join(", ")}.${lastDetail ? ` Latest detail: ${lastDetail}` : ""}`
     : "No valid Gemini model is configured.");
 }
 
