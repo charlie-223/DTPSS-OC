@@ -248,7 +248,7 @@ button { cursor: pointer; }
   .landing-notice-group[aria-hidden="true"] { display: none; }
   .app-shell:not(.hidden) .sidebar, .app-shell:not(.hidden) .topbar, .page-content.is-entering > *, .page-content.is-entering .stat-card, .page-content.is-entering .panel, .page-content.is-entering .toolbar, .page-content.is-entering .callout, .page-content.is-entering .action-card, .page-content.is-entering .report-card, .page-content.is-entering tbody tr, .modal-backdrop:not(.hidden), .modal-backdrop:not(.hidden) .modal { animation: none !important; }
 }
-.page-loader { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; gap: 12px; color: #f4fbfa; background: #102b3cf2; font-size: 13px; font-weight: 600; opacity: 1; transition: opacity .25s ease,visibility .25s ease; }
+.page-loader { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; gap: 12px; color: #f4fbfa; background: #102b3cf2; font-size: 13px; font-weight: 600; opacity: 1; transition: opacity .25s ease,visibility .25s ease; }
 .page-loader.is-hidden { visibility: hidden; opacity: 0; pointer-events: none; }
 .loading-spinner { width: 18px; height: 18px; flex: 0 0 auto; display: inline-block; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: loading-spin .7s linear infinite; }
 @keyframes loading-spin { to { transform: rotate(360deg); } }
