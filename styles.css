@@ -2267,3 +2267,177 @@ html[data-theme="dark"] .admin-resource-row {
     align-self: flex-end;
   }
 }
+
+.app-shell,
+.main-area,
+.page-content,
+.page-content > *,
+.page-content .content-grid > *,
+.page-content .stats-grid > *,
+.page-content .action-grid > *,
+.page-content .workspace-module-grid > *,
+.page-content .program-browser-grid > *,
+.page-content .drill-browser-grid > *,
+.page-content .learning-guide-grid > *,
+.page-content .staff-operation-grid > *,
+.page-content .staff-hazard-grid > *,
+.page-content .staff-gap-grid > *,
+.page-content .admin-ai-analytics-grid > * {
+  min-width: 0;
+}
+
+.page-content .panel,
+.page-content .stat-card,
+.page-content .action-card,
+.page-content .report-card,
+.page-content .workspace-module-card,
+.page-content .learning-guide-card,
+.page-content .program-browser-card,
+.page-content .drill-browser-card,
+.page-content .notification-card,
+.page-content .readiness-card {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.page-content .panel-header {
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.page-content .panel-header > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.page-content .panel-header h2,
+.page-content .panel-header h3,
+.page-content .panel p,
+.page-content .report-card p,
+.page-content .workspace-module-card p,
+.page-content .stat-note,
+.page-content td {
+  overflow-wrap: anywhere;
+}
+
+.page-content .panel-header-actions {
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+.page-content .table-wrap {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.page-content .form-control {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.page-content .panel > p:not(.panel-note) {
+  margin: 14px 19px;
+}
+
+.kabalikat-assistant-form,
+.admin-announcement-form,
+.admin-resource-form,
+.resident-form-grid {
+  min-width: 0;
+  max-width: 100%;
+  padding: 16px 19px;
+}
+
+.kabalikat-assistant-form {
+  width: 100%;
+}
+
+.kabalikat-assistant-answer {
+  max-width: 760px;
+  margin: 14px 19px 16px;
+  overflow-wrap: anywhere;
+}
+
+.resident-checklist {
+  padding: 0 19px;
+}
+
+.resident-checkin-form {
+  margin-right: 19px;
+  margin-left: 19px;
+}
+
+.resident-emergency-grid > .panel > .button {
+  margin: 0 19px 14px;
+}
+
+.staff-hazard-grid,
+.staff-gap-grid,
+.admin-ai-analytics-grid {
+  min-width: 0;
+  padding: 0 19px 16px;
+}
+
+.admin-announcement-list,
+.admin-resource-list {
+  padding-right: 19px;
+  padding-left: 19px;
+}
+
+.report-card {
+  flex-wrap: wrap;
+}
+
+.report-card > div:first-child {
+  min-width: 0;
+  flex: 1 1 240px;
+  overflow-wrap: anywhere;
+}
+
+.report-card-actions {
+  flex-wrap: wrap;
+}
+
+.role-report-item strong,
+.pending-account-identity strong,
+.pending-account-identity small {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+@media (max-width: 700px) {
+  .kabalikat-assistant-form,
+  .admin-announcement-form,
+  .admin-resource-form,
+  .resident-form-grid {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+
+  .resident-checklist,
+  .staff-hazard-grid,
+  .staff-gap-grid,
+  .admin-ai-analytics-grid {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+
+  .resident-checkin-form {
+    margin-right: 16px;
+    margin-left: 16px;
+  }
+
+  .admin-announcement-list,
+  .admin-resource-list {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+}
+
+@media (max-width: 420px) {
+  .page-content {
+    padding-right: 12px;
+    padding-left: 12px;
+  }
+}
