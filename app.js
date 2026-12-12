@@ -5358,7 +5358,7 @@
   ["copy", "cut", "paste", "drop"].forEach(eventName => {
     document.getElementById("auth-card").addEventListener(eventName, event => {
       const input = event.target;
-      if (input.form?.id !== "signup-form" || !["password", "confirmPassword"].includes(input.name)) return;
+      if (!["login-form", "signup-form"].includes(input.form?.id) || !["password", "confirmPassword"].includes(input.name)) return;
       event.preventDefault();
     });
   });
