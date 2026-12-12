@@ -98,10 +98,11 @@ async function generateText(systemInstruction: string, userPrompt: string) {
   if (!apiKey) return null;
   const configuredModel = Deno.env.get("GEMINI_MODEL");
   const candidateModels = [
-    "gemini-3.8-flash",
     "gemini-flash-latest",
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.7-flash",
     "gemini-2.5-flash",
-    "gemini-2.5-flash-lite",
     configuredModel,
   ].filter((model, index, models): model is string =>
     Boolean(model) &&
@@ -117,8 +118,9 @@ async function generateText(systemInstruction: string, userPrompt: string) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 20_000);
     try {
-      const useInteractionsApi = model === "gemini-3.8-flash" ||
-        model === "gemini-flash-latest";
+      const useInteractionsApi = model === "gemini-flash-latest" ||
+        /^gemini-3(?:[.-]|$)/.test(model) ||
+        /^gemini-4(?:[.-]|$)/.test(model);
       const endpoint = useInteractionsApi
         ? "https://generativelanguage.googleapis.com/v1beta/interactions"
         : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
