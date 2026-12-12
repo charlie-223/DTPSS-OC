@@ -99,6 +99,7 @@ async function generateText(systemInstruction: string, userPrompt: string) {
   const configuredModel = Deno.env.get("GEMINI_MODEL");
   const candidateModels = [
     configuredModel,
+    "gemini-3.8-flash",
     "gemini-2.5-flash",
     "gemini-2.5-flash-lite",
     "gemini-2.0-flash",
