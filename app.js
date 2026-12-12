@@ -2509,7 +2509,7 @@
         body: { action: "chat", question, language }
       });
       if (error || result?.error || !result?.answer) {
-        throw new Error(error?.message || result?.error || "No answer was returned.");
+        throw new Error(result?.error || error?.message || "No answer was returned.");
       }
       answer.innerHTML = `<p>${escapeHTML(result.answer)}</p>`;
       if (result.source === "verified-local-directory-unavailable") {

@@ -96,43 +96,64 @@ function hasPersonalContactDetails(value: string) {
 async function generateText(systemInstruction: string, userPrompt: string) {
   const apiKey = Deno.env.get("GEMINI_API_KEY");
   if (!apiKey) return null;
-  const model = Deno.env.get("GEMINI_MODEL") || "gemini-2.5-flash";
-  if (!/^[a-zA-Z0-9._-]{1,100}$/.test(model)) {
-    throw new Error("The configured Gemini model name is invalid.");
-  }
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 20_000);
-  try {
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": apiKey,
+  const configuredModel = Deno.env.get("GEMINI_MODEL");
+  const candidateModels = [
+    configuredModel,
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+    "gemini-2.0-flash",
+  ].filter((model, index, models): model is string =>
+    Boolean(model) &&
+    /^[a-zA-Z0-9._-]{1,100}$/.test(model!) &&
+    models.indexOf(model) === index
+  );
+  let lastStatus = 0;
+  for (const model of candidateModels) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 20_000);
+    try {
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": apiKey,
+          },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemInstruction }] },
+            contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+            generationConfig: { temperature: 0.2, maxOutputTokens: 512 },
+          }),
+          signal: controller.signal,
         },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemInstruction }] },
-          contents: [{ role: "user", parts: [{ text: userPrompt }] }],
-          generationConfig: { temperature: 0.2, maxOutputTokens: 512 },
-        }),
-        signal: controller.signal,
-      },
-    );
-    if (!response.ok) {
-      console.error("Gemini request failed with status:", response.status);
-      throw new Error("The Gemini service could not complete this request.");
+      );
+      if (!response.ok) {
+        lastStatus = response.status;
+        console.error(`Gemini model ${model} request failed with status: ${response.status}`);
+        continue;
+      }
+      const result = await response.json();
+      const text = result?.candidates?.[0]?.content?.parts
+        ?.map((part: { text?: unknown }) => typeof part.text === "string" ? part.text : "")
+        .join("")
+        .trim();
+      if (!text) throw new Error("Gemini returned an empty response.");
+      return text.slice(0, 4000);
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") {
+        lastStatus = 504;
+        console.error(`Gemini model ${model} request timed out.`);
+        continue;
+      }
+      throw error;
+    } finally {
+      clearTimeout(timeout);
     }
-    const result = await response.json();
-    const text = result?.candidates?.[0]?.content?.parts
-      ?.map((part: { text?: unknown }) => typeof part.text === "string" ? part.text : "")
-      .join("")
-      .trim();
-    if (!text) throw new Error("Gemini returned an empty response.");
-    return text.slice(0, 4000);
-  } finally {
-    clearTimeout(timeout);
   }
+  throw new Error(lastStatus
+    ? `The Gemini service returned HTTP ${lastStatus}.`
+    : "No valid Gemini model is configured.");
 }
 
 async function consumeQuota(
