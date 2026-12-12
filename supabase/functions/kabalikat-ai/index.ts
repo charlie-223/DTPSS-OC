@@ -1,0 +1,505 @@
+import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { scoreAttempt } from "./scoring.ts";
+
+type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
+type WorkspaceRecord = {
+  collection: string;
+  record_id: string;
+  payload: Json;
+};
+type AssessmentRow = {
+  id: string;
+  resident_id: string;
+  participant_id: string | null;
+  scenario_id: string;
+  hazard: string;
+  accuracy_score: number;
+  response_score: number;
+  response_time_seconds: number;
+  procedural_score: number | null;
+  final_score: number;
+  readiness_class: string;
+  knowledge_gaps: Json;
+  feedback: string;
+  feedback_source: string;
+  created_at: string;
+};
+type Table<Row, Insert = Partial<Row>, Update = Partial<Row>> = {
+  Row: Row;
+  Insert: Insert;
+  Update: Update;
+  Relationships: [];
+};
+type KabalikatDatabase = {
+  public: {
+    Tables: {
+      workspace_records: Table<WorkspaceRecord>;
+      user_profiles: Table<{ id: string; role: string }>;
+      ai_assessments: Table<AssessmentRow, Omit<AssessmentRow, "id" | "created_at">>;
+      community_emergency_resources: Table<{
+        id: string;
+        resource_type: "evacuation_center" | "hotline";
+        title: string;
+        barangay: string | null;
+        address: string | null;
+        phone: string | null;
+        details: string | null;
+        source_url: string;
+        is_verified: boolean;
+      }>;
+    };
+    Views: Record<never, never>;
+    Functions: {
+      consume_kabalikat_ai_request: {
+        Args: { p_user_id: string; p_action: string };
+        Returns: boolean;
+      };
+    };
+    Enums: Record<never, never>;
+    CompositeTypes: Record<never, never>;
+  };
+};
+
+const corsHeaders = {
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Content-Type": "application/json",
+};
+
+function jsonResponse(status: number, body: Record<string, unknown>, origin: string) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Access-Control-Allow-Origin": origin },
+  });
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function numberInRange(value: unknown, min: number, max: number): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
+}
+
+function lines(value: unknown) {
+  return typeof value === "string"
+    ? value.split(/\r?\n/).map(line => line.replace(/^\s*\d+[.)]\s*/, "").trim()).filter(Boolean)
+    : [];
+}
+
+function hasPersonalContactDetails(value: string) {
+  return /[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/.test(value) ||
+    /(?:\+?63|0)\s*9(?:[\s()-]*\d){9}/.test(value);
+}
+
+async function generateText(systemInstruction: string, userPrompt: string) {
+  const apiKey = Deno.env.get("GEMINI_API_KEY");
+  if (!apiKey) return null;
+  const model = Deno.env.get("GEMINI_MODEL") || "gemini-2.5-flash";
+  if (!/^[a-zA-Z0-9._-]{1,100}$/.test(model)) {
+    throw new Error("The configured Gemini model name is invalid.");
+  }
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20_000);
+  try {
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemInstruction }] },
+          contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+          generationConfig: { temperature: 0.2, maxOutputTokens: 512 },
+        }),
+        signal: controller.signal,
+      },
+    );
+    if (!response.ok) {
+      console.error("Gemini request failed with status:", response.status);
+      throw new Error("The Gemini service could not complete this request.");
+    }
+    const result = await response.json();
+    const text = result?.candidates?.[0]?.content?.parts
+      ?.map((part: { text?: unknown }) => typeof part.text === "string" ? part.text : "")
+      .join("")
+      .trim();
+    if (!text) throw new Error("Gemini returned an empty response.");
+    return text.slice(0, 4000);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function consumeQuota(
+  service: SupabaseClient<KabalikatDatabase>,
+  userId: string,
+  action: string,
+  origin: string,
+) {
+  const { data: allowed, error } = await service.rpc("consume_kabalikat_ai_request", {
+    p_user_id: userId,
+    p_action: action,
+  });
+  if (error) {
+    console.error("Unable to check KABALIKAT AI rate limit:", error.message);
+    return jsonResponse(503, { error: "KABALIKAT AI rate limits are not configured. Contact the system administrator." }, origin);
+  }
+  if (!allowed) {
+    return jsonResponse(429, { error: "KABALIKAT AI request limit reached. Please try again later." }, origin);
+  }
+  return null;
+}
+
+function safetyInstruction() {
+  return [
+    "You are KABALIKAT AI, a disaster-preparedness learning assistant for Cainta, Rizal.",
+    "Use clear, calm Filipino/Taglish unless the user asks for English.",
+    "Give general preparedness education, not a diagnosis, rescue dispatch, or guarantee of safety.",
+    "Never invent Cainta evacuation centers, routes, barangay hotlines, officials, alerts, or current conditions.",
+    "Use verified local directory facts only when they are explicitly supplied with the question. If none are supplied, say that verified local details are unavailable and direct the user to official Municipality of Cainta/BDRRMC channels. For immediate life-threatening danger, tell them to call 911.",
+    "For an active emergency, tell the user to follow local responders and official evacuation instructions; do not encourage entering floodwater, smoke, unstable buildings, or other hazards.",
+    "Do not request or repeat personal identifiers, passwords, addresses, or phone numbers.",
+    "Keep answers concise and practical. If uncertain, say what is unknown.",
+  ].join(" ");
+}
+
+function localEmergencyDirectoryQuestion(question: string) {
+  return /\b(evacuation cent(?:er|re)s?|shelter|hotlines?|hot line|emergency number|barangay number|pinakamalapit|evacuation site|evacuation route|safe route|routes?|ruta|daan|numero ng emergency|saan lilikas|saan ang evacuation)\b/i
+    .test(question);
+}
+
+async function localEmergencyDirectoryAnswer(
+  question: string,
+  service: SupabaseClient<KabalikatDatabase>,
+  origin: string,
+) {
+  const { data: resources, error } = await service.from("community_emergency_resources")
+    .select("resource_type,title,barangay,address,phone,details,source_url")
+    .eq("is_verified", true)
+    .order("resource_type")
+    .order("title")
+    .limit(30);
+  if (error) {
+    console.error("Unable to load verified local emergency resources:", error.message);
+    return jsonResponse(503, { error: "The verified local emergency directory is temporarily unavailable. Contact official Cainta/BDRRMC channels; for immediate danger, call 911." }, origin);
+  }
+
+  const asksForHotline = /\b(hotlines?|hot line|emergency number|barangay number|numero ng emergency)\b/i.test(question);
+  const asksForCenter = /\b(evacuation cent(?:er|re)s?|shelter|evacuation site|pinakamalapit|saan lilikas|saan ang evacuation)\b/i.test(question);
+  const asksForRoute = /\b(evacuation route|safe route|routes?|ruta|daan)\b/i.test(question);
+  const matchingResources = (resources || []).filter(resource =>
+    (!asksForHotline && !asksForCenter) ||
+    (asksForHotline && resource.resource_type === "hotline") ||
+    (asksForCenter && resource.resource_type === "evacuation_center")
+  );
+  if (!matchingResources.length) {
+    return jsonResponse(200, {
+      answer: "Wala pang tumutugmang impormasyong lokal na beripikado sa directory. Huwag umasa sa hindi beripikadong lokasyon o numero; tingnan ang opisyal na anunsyo ng Cainta/BDRRMC. Kung may agarang panganib sa buhay, tumawag sa 911 at sundin ang tagubilin ng responders.",
+      source: "verified-local-directory-empty",
+    }, origin);
+  }
+
+  const asksNearest = /\b(nearest|closest|pinakamalapit)\b/i.test(question);
+  const entries = matchingResources.map(resource => [
+    `${resource.resource_type === "hotline" ? "Hotline" : "Evacuation center"}: ${resource.title}`,
+    resource.barangay ? `Barangay: ${resource.barangay}` : "",
+    resource.address ? `Address: ${resource.address}` : "",
+    resource.phone ? `Contact: ${resource.phone}` : "",
+    resource.details ? `Details: ${resource.details}` : "",
+    `Official source: ${resource.source_url}`,
+  ].filter(Boolean).join(" · "));
+  const nearestNote = asksNearest
+    ? " Hindi ko matutukoy kung alin ang pinakamalapit dahil wala akong lokasyon mo; tingnan ang address at kumonsulta sa opisyal na lokal na gabay."
+    : "";
+  const routeNote = asksForRoute
+    ? " Walang beripikadong ruta sa directory na ito; sundin ang opisyal na lokal na evacuation instructions."
+    : "";
+  return jsonResponse(200, {
+    answer: `Mga beripikadong lokal na tala mula sa directory:\n${entries.join("\n")}${nearestNote}${routeNote} Sundin ang pinakabagong tagubilin ng responders; tumawag sa 911 kung may agarang panganib.`,
+    source: "verified-local-directory",
+  }, origin);
+}
+
+async function handleAssessment(
+  body: Record<string, unknown>,
+  userId: string,
+  caller: SupabaseClient<KabalikatDatabase>,
+  service: SupabaseClient<KabalikatDatabase>,
+  origin: string,
+) {
+  const scenarioId = typeof body.scenarioId === "string" ? body.scenarioId.trim() : "";
+  const selectedOption = typeof body.selectedOption === "string" ? body.selectedOption.trim() : "";
+  const responseTimeSeconds = body.responseTimeSeconds;
+  if (!scenarioId || scenarioId.length > 100 || !selectedOption || selectedOption.length > 500 ||
+      !numberInRange(responseTimeSeconds, 0, 300)) {
+    return jsonResponse(400, { error: "Provide a valid scenario answer and response time." }, origin);
+  }
+
+  const { data: scenarioRecord, error: scenarioError } = await service.from("workspace_records")
+    .select("payload")
+    .eq("collection", "scenarios")
+    .eq("record_id", scenarioId)
+    .single();
+  if (scenarioError || !scenarioRecord || !isRecord(scenarioRecord.payload)) {
+    console.error("Unable to load the scenario for KABALIKAT assessment:", scenarioError?.message);
+    return jsonResponse(404, { error: "This simulation scenario could not be found." }, origin);
+  }
+  const scenario = scenarioRecord.payload;
+  const options = lines(scenario.decisionOptions);
+  const correctDecision = typeof scenario.correctDecision === "string" ? scenario.correctDecision.trim() : "";
+  if (!options.some(option => option === selectedOption) || !options.includes(correctDecision)) {
+    return jsonResponse(400, { error: "This scenario does not have a valid scoring answer configured." }, origin);
+  }
+
+  const decisionWindow = numberInRange(scenario.decisionWindowSeconds, 5, 300)
+    ? scenario.decisionWindowSeconds
+    : 30;
+  const expectedSteps = lines(scenario.proceduralSteps);
+  const received = Array.isArray(body.completedStepIndexes) ? body.completedStepIndexes : [];
+  let stepIndexes: number[] = [];
+  if (expectedSteps.length) {
+    stepIndexes = received.filter(
+      (index): index is number => numberInRange(index, 0, expectedSteps.length - 1),
+    );
+    if (stepIndexes.length !== received.length ||
+        stepIndexes.length > expectedSteps.length ||
+        new Set(stepIndexes).size !== stepIndexes.length) {
+      return jsonResponse(400, { error: "The ordered procedure response is invalid." }, origin);
+    }
+  } else if (received.length) {
+        return jsonResponse(400, { error: "This scenario has no scored procedure steps." }, origin);
+  }
+  const scores = scoreAttempt(
+        selectedOption === correctDecision,
+        responseTimeSeconds,
+        decisionWindow,
+        expectedSteps.length,
+        stepIndexes,
+  );
+  const { accuracyScore, responseScore, proceduralScore, finalScore, readinessClass, knowledgeGaps } = scores;
+
+  let participantId: string | null = null;
+  const { data: enrollments, error: enrollmentError } = await caller.from("workspace_records")
+    .select("record_id,payload")
+    .eq("collection", "participants")
+    .eq("payload->>userId", userId)
+    .eq("payload->>status", "Confirmed");
+  if (enrollmentError) {
+    console.error("Unable to link KABALIKAT assessment to the resident's enrollment:", enrollmentError.message);
+    return jsonResponse(500, { error: "The assessment could not be linked to your training record." }, origin);
+  }
+  const { data: programs, error: programsError } = await caller.from("workspace_records")
+    .select("payload")
+    .eq("collection", "programs");
+  if (programsError) {
+    console.error("Unable to load programs for KABALIKAT assessment:", programsError.message);
+    return jsonResponse(500, { error: "Training details could not be loaded for the assessment." }, origin);
+  }
+  const matchingProgramIds = new Set((programs || [])
+    .filter(record => isRecord(record.payload) && record.payload.scenarioId === scenarioId)
+    .map(record => isRecord(record.payload) ? record.payload.id : null));
+  participantId = enrollments?.find(enrollment =>
+    isRecord(enrollment.payload) && matchingProgramIds.has(enrollment.payload.programId)
+  )?.record_id || null;
+
+  const feedbackFacts = [
+    `Scenario: ${String(scenario.title || "Preparedness drill").slice(0, 100)}`,
+    `Hazard category: ${String(scenario.hazard || "General preparedness").slice(0, 80)}`,
+    `Accuracy: ${accuracyScore}/100`,
+    `Response-time rubric: ${responseScore}/100; participant response time ${responseTimeSeconds}s of ${decisionWindow}s`,
+    `Procedural adherence: ${proceduralScore === null ? "not configured for this scenario" : `${proceduralScore}/100`}`,
+    `Overall rubric score: ${finalScore}/100`,
+    `Classification: ${readinessClass}`,
+    `Learning gaps: ${knowledgeGaps.length ? knowledgeGaps.join(", ") : "none detected by this rubric"}`,
+    `Configured scenario feedback: ${String(scenario.decisionFeedback || "none").slice(0, 500)}`,
+  ].join("\n");
+  let aiFeedback: string | null = null;
+  let feedbackError = "";
+  try {
+    aiFeedback = await generateText(
+      "Provide a short, supportive and specific training feedback message. Use only the supplied rubric facts and configured scenario feedback. Do not invent actions the participant took. Do not change scores or classification. Remind the learner that this is a practice result, not a guarantee of real-world readiness.",
+      feedbackFacts,
+    );
+  } catch (error) {
+    feedbackError = error instanceof Error ? error.message : "Gemini feedback is currently unavailable.";
+    console.error("Unable to generate KABALIKAT assessment feedback:", error);
+  }
+  if (!aiFeedback && !feedbackError) {
+    feedbackError = "Gemini is not configured on the secure server.";
+  }
+  const feedback = aiFeedback || [
+    `Accuracy ${accuracyScore}/100.`,
+    `Response-time rubric ${responseScore}/100.`,
+    proceduralScore === null ? "Procedural adherence was not configured for this scenario." : `Procedural adherence ${proceduralScore}/100.`,
+    knowledgeGaps.length ? `Review: ${knowledgeGaps.join(", ")}.` : "No gaps were detected by the configured rubric.",
+    "Practice result only; not a guarantee of real-world readiness.",
+  ].join(" ");
+  const { data: savedAssessment, error: saveError } = await service.from("ai_assessments")
+    .insert({
+      resident_id: userId,
+      participant_id: participantId,
+      scenario_id: scenarioId,
+      hazard: String(scenario.hazard || "General preparedness").slice(0, 80),
+      accuracy_score: accuracyScore,
+      response_score: responseScore,
+      response_time_seconds: responseTimeSeconds,
+      procedural_score: proceduralScore,
+      final_score: finalScore,
+      readiness_class: readinessClass,
+      knowledge_gaps: knowledgeGaps,
+      feedback,
+      feedback_source: aiFeedback ? "gemini" : "rubric",
+    })
+    .select("id,scenario_id,hazard,accuracy_score,response_score,response_time_seconds,procedural_score,final_score,readiness_class,knowledge_gaps,feedback,created_at")
+    .single();
+  if (saveError) {
+    console.error("Unable to store KABALIKAT assessment:", saveError.message);
+    return jsonResponse(500, { error: "The assessment score could not be saved." }, origin);
+  }
+  return jsonResponse(200, {
+    assessment: savedAssessment,
+    feedbackSource: aiFeedback ? "gemini" : "rubric",
+    feedbackError: feedbackError || null,
+    note: "This automated training rubric is not a validated machine-learning model and does not guarantee real-world readiness.",
+  }, origin);
+}
+
+Deno.serve(async request => {
+  const origin = request.headers.get("origin") ?? "";
+  const configuredOrigin = (Deno.env.get("APP_ORIGIN") ?? "").replace(/\/+$/, "");
+  const allowedOrigins = new Set([
+    configuredOrigin,
+    "https://polite-salamander-82ba90.netlify.app",
+    "http://localhost:8080",
+    "http://127.0.0.1:8080",
+    "http://localhost:5500",
+    "http://127.0.0.1:5500",
+  ].filter(Boolean));
+  if (request.method === "OPTIONS") {
+    if (!allowedOrigins.has(origin)) return new Response(null, { status: 403 });
+    return new Response("ok", { headers: { ...corsHeaders, "Access-Control-Allow-Origin": origin } });
+  }
+  if (request.method !== "POST" || !allowedOrigins.has(origin)) {
+    return jsonResponse(403, { error: "Request origin or method is not allowed." }, origin);
+  }
+
+  const authorization = request.headers.get("authorization");
+  const supabaseUrl = Deno.env.get("SUPABASE_URL");
+  const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!authorization?.startsWith("Bearer ") || !supabaseUrl || !anonKey || !serviceRoleKey) {
+    return jsonResponse(401, { error: "An authenticated workspace account is required." }, origin);
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    const parsed: unknown = await request.json();
+    if (!isRecord(parsed)) return jsonResponse(400, { error: "A valid JSON object is required." }, origin);
+    body = parsed;
+  } catch {
+    return jsonResponse(400, { error: "A valid JSON request body is required." }, origin);
+  }
+  const action = body.action;
+  if (!["chat", "assess", "report-summary"].includes(String(action))) {
+    return jsonResponse(400, { error: "Choose a supported KABALIKAT AI action." }, origin);
+  }
+
+  const token = authorization.slice("Bearer ".length);
+  const caller = createClient<KabalikatDatabase>(supabaseUrl, anonKey, {
+    global: { headers: { Authorization: authorization } },
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const { data: userResult, error: userError } = await caller.auth.getUser(token);
+  if (userError || !userResult.user) {
+    return jsonResponse(401, { error: "The workspace session is invalid or expired." }, origin);
+  }
+  const { data: profile, error: profileError } = await caller.from("user_profiles")
+    .select("role").eq("id", userResult.user.id).single();
+  if (profileError || !["admin", "staff", "user"].includes(profile?.role || "")) {
+    return jsonResponse(403, { error: "An active Resident, Staff, or Admin account is required." }, origin);
+  }
+  const service = createClient<KabalikatDatabase>(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  if (action === "assess") {
+    if (profile.role !== "user") {
+      return jsonResponse(403, { error: "Simulation scoring is available only to signed-in Resident accounts." }, origin);
+    }
+    const quotaError = await consumeQuota(service, userResult.user.id, "assess", origin);
+    if (quotaError) return quotaError;
+    return await handleAssessment(body, userResult.user.id, caller, service, origin);
+  }
+
+  if (action === "chat") {
+    const question = typeof body.question === "string" ? body.question.trim() : "";
+    if (!question || question.length > 1000) {
+      return jsonResponse(400, { error: "Enter a question of 1–1,000 characters." }, origin);
+    }
+    if (hasPersonalContactDetails(question)) {
+      return jsonResponse(400, { error: "For privacy, remove email addresses and phone numbers before asking." }, origin);
+    }
+    const quotaError = await consumeQuota(service, userResult.user.id, "chat", origin);
+    if (quotaError) return quotaError;
+    if (localEmergencyDirectoryQuestion(question)) {
+      return await localEmergencyDirectoryAnswer(question, service, origin);
+    }
+    try {
+      const answer = await generateText(
+        safetyInstruction(),
+        question,
+      );
+      if (!answer) {
+        return jsonResponse(503, { error: "KABALIKAT AI is not configured yet. An Admin must configure the Gemini API secret on the secure server." }, origin);
+      }
+      return jsonResponse(200, { answer, source: "gemini" }, origin);
+    } catch (error) {
+      console.error("KABALIKAT AI chat request failed:", error);
+      return jsonResponse(502, { error: error instanceof Error ? error.message : "KABALIKAT AI could not answer right now." }, origin);
+    }
+  }
+
+  if (!["admin", "staff"].includes(profile.role)) {
+    return jsonResponse(403, { error: "Only Staff and Admin accounts can summarize drill reports." }, origin);
+  }
+  if (!isRecord(body.summary)) {
+    return jsonResponse(400, { error: "Provide a report summary object." }, origin);
+  }
+  const summary = body.summary;
+  const countFields = ["reportCount", "evaluationCount", "residentCount"];
+  if (countFields.some(key => !numberInRange(summary[key], 0, 100000))) {
+    return jsonResponse(400, { error: "Report summary counts must be non-negative whole numbers." }, origin);
+  }
+  const hazards = Array.isArray(summary.hazards)
+    ? summary.hazards.filter((item): item is string => typeof item === "string").slice(0, 10)
+    : [];
+  const gaps = Array.isArray(summary.gaps)
+    ? summary.gaps.filter((item): item is string => typeof item === "string").slice(0, 10)
+    : [];
+  const quotaError = await consumeQuota(service, userResult.user.id, "report-summary", origin);
+  if (quotaError) return quotaError;
+  const prompt = [
+    `Field report count: ${summary.reportCount}`,
+    `Recorded evaluation count: ${summary.evaluationCount}`,
+    `Residents represented: ${summary.residentCount}`,
+    `Hazard categories: ${hazards.map(item => item.slice(0, 80)).join(", ") || "none"}`,
+    `Aggregate learning gaps: ${gaps.map(item => item.slice(0, 120)).join("; ") || "none recorded"}`,
+  ].join("\n");
+  try {
+    const text = await generateText(
+      "Write a concise, factual after-action summary for municipal preparedness staff. Use only supplied aggregate counts and categories. Do not invent events, causes, personal details, official conclusions, or recommendations unsupported by the data. Label the result as an AI-generated draft requiring human review. Respond in clear English.",
+      prompt,
+    );
+    if (!text) {
+      return jsonResponse(503, { error: "Gemini is not configured on the secure server. Configure the Gemini API secret before generating report summaries." }, origin);
+    }
+    return jsonResponse(200, { summary: text, draft: true }, origin);
+  } catch (error) {
+    console.error("Unable to generate KABALIKAT report summary:", error);
+    return jsonResponse(502, { error: error instanceof Error ? error.message : "The AI report summary could not be generated." }, origin);
+  }
+});

@@ -22,6 +22,8 @@
     participants: "Participant Registration",
     evaluations: "Performance Evaluation",
     reports: "Disaster Drill Reporting",
+    announcements: "Announcements",
+    "system-settings": "System Settings",
     users: "Account Management",
     "my-sessions": "My Sessions",
     "my-performance": "My Performance",
@@ -66,6 +68,7 @@
       { id: "e1", participantId: "u1", scenarioId: "s1", date: todayDate(), preparedness: 4, response: 5, teamwork: 4, safety: 5, accuracy: 5, responseTimeSeconds: 95, feedback: "Clear communication and excellent awareness of the evacuation route." },
       { id: "e2", participantId: "u2", scenarioId: "s2", date: todayDate(), preparedness: 4, response: 4, teamwork: 5, safety: 4, accuracy: 4, responseTimeSeconds: 160, feedback: "Worked well with the group. Review the emergency communication checklist." }
     ],
+    aiAssessments: [],
     reports: [
       { id: "r1", title: "Cainta Municipal Earthquake Drill", scenarioId: "s1", date: todayDate(), location: "Cainta Municipal Hall", startTime: "09:00", endTime: "10:15", targetPopulation: 40, attendance: 32, safeCount: 30, missingCount: 1, injuredCount: 1, outcome: "Needs improvement", bottlenecks: "One evacuation route slowed near the assembly area.", aarNotes: "Review route capacity and assign an additional marshal.", incidents: "One participant required additional route guidance.", summary: "Headcount identified 30 safe, 1 missing, and 1 requiring medical assistance. Review route capacity before the next exercise." }
     ],
@@ -78,6 +81,9 @@
   };
 
   let data = emptyData();
+  let aiAssessmentsUnavailable = false;
+  let adminAnnouncements = [];
+  let emergencyResources = [];
   let workspaceNotifications = [];
   let pushSubscription = null;
   let notificationCenterOpen = false;
@@ -592,13 +598,19 @@
         const program = assignedProgramById.get(person.programId);
         return program && (!program.zone || person.zone === program.zone);
       });
+      const assignedParticipantIds = new Set(assignedParticipants.map(person => person.id));
       const assignedScenarioIds = new Set(assignedPrograms.map(program => program.scenarioId).filter(Boolean));
       return {
         ...emptyData(),
         programs: assignedPrograms,
         scenarios: workspaceData.scenarios.filter(scenario => assignedScenarioIds.has(scenario.id)),
         participants: assignedParticipants,
-        trainingFeedback: workspaceData.trainingFeedback.filter(feedback => assignedProgramIds.has(feedback.programId)),
+        evaluations: workspaceData.evaluations.filter(evaluation => assignedParticipantIds.has(evaluation.participantId)),
+        aiAssessments: workspaceData.aiAssessments.filter(assessment => assignedParticipantIds.has(assessment.participant_id)),
+        evaluationSettings: workspaceData.evaluationSettings,
+        trainingFeedback: workspaceData.trainingFeedback.filter(feedback =>
+          assignedProgramIds.has(feedback.programId) && assignedParticipantIds.has(feedback.participantId)
+        ),
         materials: workspaceData.materials.filter(material => material.published),
         staffActivities: workspaceData.staffActivities.filter(activity => activity.instructorId === profile.id)
       };
@@ -614,6 +626,7 @@
       scenarios: workspaceData.scenarios,
       participants: ownParticipants,
       evaluations: workspaceData.evaluations.filter(evaluation => ownParticipantIds.has(evaluation.participantId)),
+      aiAssessments: workspaceData.aiAssessments.filter(assessment => assessment.resident_id === profile.id),
       trainingFeedback: workspaceData.trainingFeedback.filter(feedback => feedback.userId === profile.id),
       staffActivities: workspaceData.staffActivities.filter(activity =>
         activity.operationType === "Attendance check-in" &&
@@ -636,6 +649,20 @@
       if (records.length < 1000) break;
     }
     const result = workspaceRecordsFromRows(rows);
+    aiAssessmentsUnavailable = false;
+    const { data: assessments, error: assessmentsError } = await supabaseClient.from("ai_assessments")
+      .select("id,resident_id,participant_id,scenario_id,hazard,accuracy_score,response_score,response_time_seconds,procedural_score,final_score,readiness_class,knowledge_gaps,feedback,feedback_source,created_at")
+      .order("created_at", { ascending: false }).limit(1000);
+    if (assessmentsError) {
+      if (["42P01", "PGRST205"].includes(assessmentsError.code)) {
+        aiAssessmentsUnavailable = true;
+        console.warn("KABALIKAT assessment storage is not installed. Apply the KABALIKAT AI migration to enable saved assessments.");
+      } else {
+        throw assessmentsError;
+      }
+    } else {
+      result.aiAssessments = assessments;
+    }
     if (currentProfile?.role === "user") {
       const { data: attendedSessions, error } = await supabaseClient.rpc("resident_attended_sessions");
       if (error) throw error;
@@ -1222,7 +1249,7 @@
   function scenarioName(id) { return byId("scenarios", id)?.title || "Unassigned"; }
   function participantName(id) { return byId("participants", id)?.name || "Unassigned"; }
   function badge(status) {
-    const color = ({ Scheduled: "blue", Confirmed: "green", Completed: "green", Pending: "amber", Cancelled: "red", Successful: "green", "Needs improvement": "amber", "Unsuccessful": "red", Low: "green", Medium: "amber", High: "red", Critical: "red" })[status] || "";
+    const color = ({ Scheduled: "blue", Confirmed: "green", Completed: "green", Published: "green", Verified: "green", Pending: "amber", Draft: "amber", Unverified: "amber", Cancelled: "red", Successful: "green", "Needs improvement": "amber", "Unsuccessful": "red", Low: "green", Medium: "amber", High: "red", Critical: "red" })[status] || "";
     return `<span class="badge ${color ? `badge-${color}` : ""}">${escapeHTML(status || "—")}</span>`;
   }
   function showToast(message, error = false) {
@@ -1984,9 +2011,45 @@
     const participantIds = new Set(userSessionRecords().map(person => person.id));
     return data.evaluations.filter(evaluation => participantIds.has(evaluation.participantId));
   }
+  function residentLessonProgress(profile = residentProfileDefaults()) {
+    const completed = new Set(profile.completedLessons);
+    const completedCount = residentLessonIds.filter(lessonId => completed.has(lessonId)).length;
+    return {
+      completedCount,
+      total: residentLessonIds.length,
+      percent: residentLessonIds.length ? Math.round((completedCount / residentLessonIds.length) * 100) : 0,
+      nextLesson: residentLessonIds.find(lessonId => !completed.has(lessonId)) || null
+    };
+  }
   function renderUserDashboard() {
     const sessions = userSessionRecords();
     const evaluations = userEvaluationRecords();
+    const profile = residentProfileDefaults();
+    const lessonProgress = residentLessonProgress(profile);
+    const latestAIAssessment = data.aiAssessments.slice()
+      .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")))[0] || null;
+    const latestEvaluation = evaluations.slice()
+      .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")))[0] || null;
+    const latestScore = latestEvaluation ? averageScore(latestEvaluation) : null;
+    const passingScore = Number(data.evaluationSettings[0]?.passingScore) || 80;
+    const readinessStatus = latestEvaluation
+      ? latestScore >= passingScore ? "Training Target Met" : "More Practice Recommended"
+      : "Not Assessed";
+    const readinessClass = !latestEvaluation ? "is-unassessed" : latestScore >= passingScore ? "is-ready" : "is-progress";
+    const nextLessonTitle = {
+      earthquake: "Earthquake preparedness",
+      fire: "Fire safety",
+      "flood-typhoon": "Flood and typhoon safety"
+    }[lessonProgress.nextLesson] || "All safety guides completed";
+    const latestResponseSeconds = Number(latestEvaluation?.responseTimeSeconds);
+    const latestMetrics = latestEvaluation
+      ? `<div class="resident-scorecard-grid">
+          <div><span>Overall score</span><strong>${latestScore}%</strong></div>
+          <div><span>Accuracy</span><strong>${escapeHTML(latestEvaluation.accuracy ?? "—")}${latestEvaluation.accuracy == null ? "" : "/5"}</strong></div>
+          <div><span>Response time</span><strong>${Number.isFinite(latestResponseSeconds) && latestResponseSeconds > 0 ? `${latestResponseSeconds}s` : "Not recorded"}</strong></div>
+          <div><span>Safety protocol</span><strong>${escapeHTML(latestEvaluation.safety ?? "—")}${latestEvaluation.safety == null ? "" : "/5"}</strong></div>
+        </div>`
+      : `<div class="empty-state"><strong>No scorecard yet</strong>Your readiness status and drill metrics appear after an instructor records an evaluation.</div>`;
     const upcoming = sessions
       .filter(session => session.status !== "Cancelled")
       .map(session => ({ session, program: byId("programs", session.programId) }))
@@ -2006,9 +2069,35 @@
         <article class="stat-card"><div class="stat-top"><span class="stat-label">Available training</span><span class="stat-icon">⌕</span></div><p class="stat-value">${data.programs.filter(program => program.status === "Scheduled" && program.date >= todayDate()).length}</p><p class="stat-note">Open sessions to explore</p></article>
         <article class="stat-card"><div class="stat-top"><span class="stat-label">New notifications</span><span class="stat-icon">▣</span></div><p class="stat-value">${unread}</p><p class="stat-note">Relevant workspace updates</p></article>
       </section>
+      <section class="content-grid resident-overview-grid" aria-label="Readiness and learning progress">
+        <article class="panel resident-readiness-panel">
+          <div class="panel-header"><div><p class="eyebrow">PERSONAL SCORECARD</p><h2>Preparedness status</h2></div><span class="resident-readiness-badge ${readinessClass}" role="status">${readinessStatus}</span></div>
+          <p class="panel-note">${latestEvaluation ? `Based on your latest instructor-recorded evaluation${latestEvaluation.date ? ` from ${formatDate(latestEvaluation.date)}` : ""}. Training status only; not a guarantee of real-world readiness or an AI-generated score.` : "Complete a training drill and ask your instructor to record an evaluation to see your readiness status."}</p>
+          ${latestMetrics}
+          ${latestAIAssessment ? `<div class="kabalikat-scorecard"><div class="panel-header"><div><p class="eyebrow">KABALIKAT AI · PRACTICE RESULT</p><h3>${escapeHTML(latestAIAssessment.readiness_class)} · ${escapeHTML(latestAIAssessment.final_score)}/100</h3></div><span class="badge badge-blue">${escapeHTML(latestAIAssessment.hazard)}</span></div><p>Accuracy ${escapeHTML(latestAIAssessment.accuracy_score)}/100 · Response ${escapeHTML(latestAIAssessment.response_score)}/100 · Procedure ${latestAIAssessment.procedural_score == null ? "Not configured" : `${escapeHTML(latestAIAssessment.procedural_score)}/100`}</p><p>${escapeHTML(latestAIAssessment.feedback)}</p><small>Automated practice rubric, not a validated machine-learning model or a guarantee of real-world readiness. ${latestAIAssessment.feedback_source === "gemini" ? "Personalized narrative generated by Gemini." : "Narrative feedback is rule-based; Gemini is not configured."}</small></div>`
+            : aiAssessmentsUnavailable ? `<div class="callout"><span>ⓘ</span><span>KABALIKAT result storage is not installed yet. Apply the KABALIKAT AI database migration to save practice scores.</span></div>` : ""}
+          <div class="resident-quick-actions"><button class="button button-secondary" data-navigate="my-performance">View full performance</button><button class="button button-primary" data-navigate="browse-drills">Practice a scenario</button></div>
+        </article>
+        <article class="panel resident-learning-panel">
+          <div class="panel-header"><div><p class="eyebrow">LEARNING PROGRESS</p><h2>Safety guides</h2></div><strong>${lessonProgress.completedCount}/${lessonProgress.total}</strong></div>
+          <div class="resident-progress-track" role="progressbar" aria-label="Safety guide completion" aria-valuemin="0" aria-valuemax="${lessonProgress.total}" aria-valuenow="${lessonProgress.completedCount}" aria-valuetext="${lessonProgress.completedCount} of ${lessonProgress.total} guides completed"><span style="width:${lessonProgress.percent}%"></span></div>
+          <p>${lessonProgress.completedCount} of ${lessonProgress.total} guides completed</p><p class="panel-note">Next: ${escapeHTML(nextLessonTitle)}. Safety information remains available without prerequisites.</p>
+          <button class="button button-primary" data-navigate="browse-drills">${lessonProgress.nextLesson ? "Continue learning" : "Review safety guides"}</button>
+        </article>
+      </section>
       <section class="content-grid">
         <article class="panel"><div class="panel-header"><h2>My upcoming sessions</h2><button class="panel-link" data-navigate="my-sessions">View my sessions →</button></div><div class="table-wrap"><table><thead><tr><th>Training</th><th>Disaster type</th><th>Date</th><th>Enrollment</th></tr></thead><tbody>${rows || emptyRow(4, "No upcoming sessions yet", "Browse drills and enroll in an available training session.")}</tbody></table></div></article>
         <article class="panel"><div class="panel-header"><h2>Preparedness updates</h2><button class="panel-link" data-action="open-notification-center">Open notifications →</button></div><div class="role-report-list">${workspaceNotifications.slice(0, 3).map(notification => `<article class="role-report-item"><strong>${escapeHTML(notification.title)}</strong><span>${formatDate(notification.created_at?.slice(0, 10))} · ${escapeHTML(notification.message)}</span>${notification.read_at ? badge("Read") : badge("New")}</article>`).join("") || `<div class="empty-state"><strong>No new updates</strong>Relevant training and simulation updates will appear here.</div>`}</div></article>
+      </section>
+      <section class="panel kabalikat-assistant-panel" aria-labelledby="kabalikat-assistant-title">
+        <div class="panel-header"><div><p class="eyebrow">KABALIKAT AI · PREPAREDNESS ASSISTANT</p><h2 id="kabalikat-assistant-title">Ask a safety question</h2></div><span class="badge badge-blue">Tagalog / English</span></div>
+        <form data-kabalikat-chat-form class="kabalikat-assistant-form">
+          <label for="kabalikat-question">What would you like to know?</label>
+          <textarea class="form-control" id="kabalikat-question" name="question" maxlength="1000" required placeholder="Halimbawa: Ano ang dapat ilagay sa emergency go-bag?"></textarea>
+          <button class="button button-primary" type="submit">Ask KABALIKAT AI</button>
+        </form>
+        <p class="panel-note">AI guidance is educational and may be incorrect. It is not an emergency service. The app does not yet have a verified Cainta evacuation-center, route, or barangay hotline directory. For immediate life-threatening danger, call 911 and follow official responders.</p>
+        <div class="kabalikat-assistant-answer" data-kabalikat-chat-answer aria-live="polite"></div>
       </section>
       <h2 class="section-title">Learning & household preparedness</h2>
       <section class="workspace-module-grid" aria-label="Resident preparedness modules">
@@ -2239,26 +2328,78 @@
       showToast(`Could not update lesson progress: ${error.message}`, true);
     }
   }
+  function scenarioDecisionWindowSeconds(scenario) {
+    const seconds = Number(scenario?.decisionWindowSeconds);
+    return Number.isInteger(seconds) && seconds >= 5 && seconds <= 300 ? seconds : 30;
+  }
+  async function askKabalikatAssistant(form) {
+    const answer = form.parentElement?.querySelector("[data-kabalikat-chat-answer]");
+    const submit = form.querySelector("button[type='submit']");
+    const question = String(new FormData(form).get("question") || "").trim();
+    if (!answer || !submit || !question) return;
+    submit.disabled = true;
+    answer.textContent = "KABALIKAT AI is preparing a safety response…";
+    try {
+      const { data: result, error } = await supabaseClient.functions.invoke("kabalikat-ai", {
+        body: { action: "chat", question }
+      });
+      if (error || result?.error || !result?.answer) {
+        throw new Error(error?.message || result?.error || "No answer was returned.");
+      }
+      answer.innerHTML = `<p>${escapeHTML(result.answer)}</p>`;
+      if (result.source === "verified-local-directory-unavailable") {
+        answer.dataset.source = result.source;
+      } else {
+        delete answer.dataset.source;
+      }
+    } catch (error) {
+      console.error("KABALIKAT AI could not answer the resident question:", error);
+      answer.textContent = `KABALIKAT AI is unavailable: ${error.message}`;
+      showToast(`KABALIKAT AI could not answer: ${error.message}`, true);
+    } finally {
+      submit.disabled = false;
+    }
+  }
   let residentScenarioTimer = null;
   let residentChecklistSaveTimer = null;
   let queuedResidentChecklist = null;
   function startResidentScenario(scenario, card) {
     if (residentScenarioTimer) window.clearInterval(residentScenarioTimer);
-    const durationSeconds = 30;
+    const durationSeconds = scenarioDecisionWindowSeconds(scenario);
     const startedAt = Date.now();
     const timerLabel = card.querySelector("[data-simulation-countdown]");
     const eventLog = card.querySelector("[data-simulation-events]");
     const decision = card.querySelector(".simulation-decision");
     const decisionButtons = [...card.querySelectorAll("[data-action='answer-scenario']")];
+    const procedureButtons = [...card.querySelectorAll("[data-action='record-procedure-step']")];
+    const hazard = String(scenario.hazard || "").toLowerCase();
+    const isFlood = /\b(flood|typhoon|inundation)\b/.test(hazard);
+    const isFire = /\b(fire|smoke)\b/.test(hazard);
+    const isEarthquake = /\b(earthquake|seismic)\b/.test(hazard);
+    const triggerTimes = [5 / 30, 13 / 30, 21 / 30]
+      .map((fraction, index) => Math.min(durationSeconds - 1, Math.max(index + 1, Math.round(durationSeconds * fraction))));
+    const firstEvent = scenario.occurrenceTime === "Night"
+      ? "Event trigger: visibility is reduced. Stay with your group and follow the exercise facilitator's instructions."
+      : isFlood
+        ? "Event trigger: water levels are rising. Do not enter floodwater; follow the official evacuation instruction."
+        : isFire
+          ? "Event trigger: smoke is spreading. Do not enter a smoke-filled area; follow the safe exit plan and facilitator's instructions."
+          : isEarthquake
+            ? "Event trigger: an aftershock is reported. Protect yourself and wait for the facilitator's all-clear before moving."
+            : "Event trigger: conditions have changed. Pause and reassess scene safety before acting.";
     const triggers = [
-      { at: 5, text: scenario.occurrenceTime === "Night" ? "Event trigger: visibility is reduced. Use a buddy and a safe, illuminated route." : "Event trigger: an aftershock is reported. Protect yourself before moving." },
-      { at: 13, text: /flood|typhoon/i.test(scenario.hazard) ? "Event trigger: water levels are rising. Move away from floodwater and reassess the route." : "Event trigger: the primary route is blocked. Re-check the approved alternate route." },
-      { at: 21, text: "Event trigger: a household member requests assistance. Notify the exercise facilitator and follow the assistance plan." }
+      { at: triggerTimes[0], text: firstEvent },
+      { at: triggerTimes[1], text: isFlood ? "Event trigger: water levels are rising. Stay away from floodwater and follow the designated evacuation instruction." : "Event trigger: the primary route is blocked. Re-check the approved alternate route." },
+      { at: triggerTimes[2], text: "Event trigger: a household member requests assistance. Follow the exercise assistance plan and notify the facilitator." }
     ];
     let nextTrigger = 0;
-    if (decision) decision.dataset.simulationStartedAt = String(startedAt);
+    if (decision) {
+      decision.dataset.simulationStartedAt = String(startedAt);
+      decision.dataset.procedureSequence = "[]";
+    }
     if (eventLog) eventLog.textContent = `Simulation started: ${scenario.title}. This is a practice exercise, not an actual emergency alert.`;
     decisionButtons.forEach(button => { button.disabled = false; });
+    procedureButtons.forEach(button => { button.disabled = false; });
     const tick = () => {
       const elapsed = Math.floor((Date.now() - startedAt) / 1000);
       const remaining = Math.max(0, durationSeconds - elapsed);
@@ -2271,11 +2412,45 @@
         window.clearInterval(residentScenarioTimer);
         residentScenarioTimer = null;
         decisionButtons.forEach(button => { button.disabled = true; });
+        procedureButtons.forEach(button => { button.disabled = true; });
         if (eventLog) eventLog.textContent = "Decision window ended. Restart the scenario to practice again.";
       }
     };
     tick();
     residentScenarioTimer = window.setInterval(tick, 250);
+  }
+  async function saveResidentAIAssessment(scenario, selectedOption, responseTimeSeconds, decision, feedback) {
+    if (currentProfile?.role !== "user" || !supabaseClient) return;
+    const completedStepIndexes = String(decision.dataset.procedureSequence || "")
+      .split(",").filter(Boolean).map(Number);
+    const { data: result, error } = await supabaseClient.functions.invoke("kabalikat-ai", {
+      body: {
+        action: "assess",
+        scenarioId: scenario.id,
+        selectedOption,
+        responseTimeSeconds,
+        completedStepIndexes
+      }
+    });
+    if (error || result?.error || !result?.assessment) {
+      const message = error?.message || result?.error || "The assessment was not saved.";
+      console.error("Unable to save KABALIKAT assessment:", error || result?.error);
+      feedback.textContent += ` KABALIKAT assessment could not be saved: ${message}`;
+      showToast(`KABALIKAT assessment failed: ${message}`, true);
+      return;
+    }
+    const assessment = { ...result.assessment, resident_id: currentProfile.id };
+    data.aiAssessments = [assessment, ...data.aiAssessments.filter(item => item.id !== assessment.id)];
+    const procedural = assessment.procedural_score == null
+      ? "Procedural adherence was not scored because this scenario has no scoring steps."
+      : `Procedural adherence ${assessment.procedural_score}/100.`;
+    feedback.textContent += ` KABALIKAT rubric: ${assessment.final_score}/100 — ${assessment.readiness_class}. Accuracy ${assessment.accuracy_score}/100; response ${assessment.response_score}/100; ${procedural} ${assessment.feedback}`;
+    if (result.feedbackError) {
+      showToast(`Rubric score saved, but Gemini feedback is unavailable: ${result.feedbackError}`, true);
+    }
+    if (aiAssessmentsUnavailable) {
+      aiAssessmentsUnavailable = false;
+    }
   }
   function printResidentCertificate(reference) {
     const certificate = residentCertificateRecords().find(item => item.reference === reference);
@@ -2306,6 +2481,21 @@
     printWindow.document.write(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Cainta Family Emergency Plan</title><style>body{font:16px Arial,sans-serif;color:#19394a;margin:32px;line-height:1.55}h1,h2{color:#176d78}.plan{max-width:760px;margin:auto}.meta{display:grid;grid-template-columns:1fr 1fr;gap:8px}.panel{border:1px solid #cbd9dc;padding:18px;margin:18px 0;border-radius:8px}li{margin:8px 0}@media print{body{margin:12mm}}</style></head><body><main class="plan"><h1>Family Emergency Plan</h1><p>Municipality of Cainta, Rizal · Keep a printed copy in your go-bag.</p><section class="panel"><h2>Household details</h2><div class="meta"><span>Name: ${escapeHTML(profile.name || "Not recorded")}</span><span>Household members: ${escapeHTML(profile.householdMembers)}</span><span>Address: ${escapeHTML(profile.address || "Not recorded")}</span><span>Barangay: ${escapeHTML(profile.barangay || "Not recorded")}</span><span>Zone: ${escapeHTML(profile.zone || "Not recorded")}</span><span>Contact: ${escapeHTML(profile.phone || "Not recorded")}</span><span>Emergency contact: ${escapeHTML(profile.emergencyContact || "Not recorded")}</span><span>Priority needs: ${escapeHTML(profile.specialNeeds.join(", ") || "None recorded")}</span></div></section><section class="panel"><h2>Go-Bag &amp; safety checklist</h2><ul>${checklist}</ul></section><section class="panel"><h2>Emergency actions</h2><p>Meet at a safe place outside the home: ______________________________</p><p>Alternate family meeting point: ____________________________________</p><p>Call 911 for urgent life-threatening emergencies. Follow official Cainta advisories and never enter floodwater.</p><p>Latest app status: ${escapeHTML(checkin?.status || "Not reported")}</p></section></main><script>window.addEventListener("load",()=>window.print())<\/script></body></html>`);
     printWindow.document.close();
   }
+  const instructorRubricFields = [
+    { key: "preparedness", label: "Preparedness" },
+    { key: "response", label: "Response" },
+    { key: "teamwork", label: "Teamwork" },
+    { key: "safety", label: "Safety" },
+    { key: "accuracy", label: "Protocol accuracy" }
+  ];
+  function evaluationRubricValues(evaluation) {
+    return instructorRubricFields.map(field => Number(evaluation[field.key]))
+      .filter(score => Number.isFinite(score) && score >= 1 && score <= 5);
+  }
+  function evaluationRubricAverage(evaluation) {
+    const scores = evaluationRubricValues(evaluation);
+    return scores.length ? scores.reduce((sum, score) => sum + score, 0) / scores.length : null;
+  }
   function renderDashboard() {
     const upcoming = data.programs.filter(program => program.status === "Scheduled" && program.date >= todayDate()).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 4);
     const average = data.evaluations.length
@@ -2313,29 +2503,103 @@
       : 0;
     const rows = upcoming.map(item => `<tr><td class="primary-cell">${escapeHTML(item.title)}<span class="secondary-cell">${escapeHTML(item.location)}</span></td><td>${formatDate(item.date)}</td><td>${escapeHTML(item.type)}</td><td>${badge(item.status)}</td></tr>`).join("");
     const enrolled = data.participants.filter(person => person.status === "Confirmed").length;
+    const aiAssessments = data.aiAssessments || [];
+    const aiAverage = aiAssessments.length
+      ? Math.round(aiAssessments.reduce((sum, item) => sum + Number(item.final_score || 0), 0) / aiAssessments.length)
+      : null;
+    const aiClassCounts = aiAssessments.reduce((counts, item) => {
+      counts[item.readiness_class] = (counts[item.readiness_class] || 0) + 1;
+      return counts;
+    }, {});
+    const aiGapCounts = new Map();
+    aiAssessments.forEach(item => {
+      (Array.isArray(item.knowledge_gaps) ? item.knowledge_gaps : []).forEach(gap => {
+        aiGapCounts.set(gap, (aiGapCounts.get(gap) || 0) + 1);
+      });
+    });
+    const aiZoneGroups = new Map();
+    aiAssessments.forEach(item => {
+      const zone = data.participants.find(person => person.id === item.participant_id)?.zone;
+      if (!zone) return;
+      const records = aiZoneGroups.get(zone) || [];
+      records.push(item);
+      aiZoneGroups.set(zone, records);
+    });
+    const aiZoneRows = [...aiZoneGroups.entries()].sort(([a], [b]) => a.localeCompare(b))
+      .map(([zone, records]) => records.length < 5
+        ? `<li>${escapeHTML(zone)} · suppressed until at least 5 assessed residents</li>`
+        : `<li><strong>${escapeHTML(zone)}</strong> · ${records.length} practice assessment${records.length === 1 ? "" : "s"} · average ${Math.round(records.reduce((sum, item) => sum + Number(item.final_score || 0), 0) / records.length)}/100</li>`
+      ).join("");
     if (currentProfile?.role === "user") return renderUserDashboard();
     if (canManageAssignedPrograms()) {
-      const upcomingAssigned = upcoming.filter(program => program.instructorId === currentProfile.id);
       const assignedProgramIds = new Set(data.programs.map(program => program.id));
       const assignedParticipants = data.participants.filter(person => assignedProgramIds.has(person.programId));
-      const attendanceCount = data.staffActivities.filter(activity => activity.operationType === "Attendance check-in").length;
-      const fieldNoteCount = data.staffActivities.filter(activity => activity.operationType === "Field incident" || activity.operationType === "Headcount & AAR").length;
+      const assignedProgramsByParticipant = new Map(assignedParticipants.map(person => [person.id, byId("programs", person.programId)]));
+      const upcomingAssigned = data.programs
+        .filter(program => program.status === "Scheduled" && program.date >= todayDate())
+        .sort((a, b) => a.date.localeCompare(b.date));
+      const activeResidentCount = assignedParticipants.filter(person =>
+        person.status === "Confirmed" &&
+        byId("programs", person.programId)?.status === "Scheduled" &&
+        byId("programs", person.programId)?.date >= todayDate()
+      ).length;
+      const completedResidentCount = new Set(data.staffActivities
+        .filter(activity => activity.operationType === "Attendance check-in" &&
+          activity.status === "Present" && byId("programs", activity.programId)?.status === "Completed")
+        .map(activity => activity.participantId).filter(Boolean)).size;
+      const attendanceCount = new Set(data.staffActivities
+        .filter(activity => activity.operationType === "Attendance check-in")
+        .map(activity => `${activity.programId}:${activity.participantId || activity.id}`)).size;
+      const fieldNoteCount = data.staffActivities.filter(activity =>
+        activity.operationType === "Field incident" || activity.operationType === "Headcount & AAR"
+      ).length;
+      const recentFieldNotes = data.staffActivities.filter(activity =>
+        activity.operationType === "Field incident" || activity.operationType === "Headcount & AAR"
+      ).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 5);
+      const hazardTypes = [...new Set(data.programs.map(program => program.disasterType || "General preparedness"))].sort();
+      const hazardAnalytics = hazardTypes.map(hazard => {
+        const evaluations = data.evaluations.filter(evaluation =>
+          (assignedProgramsByParticipant.get(evaluation.participantId)?.disasterType || "General preparedness") === hazard
+        );
+        const averages = evaluations.map(evaluationRubricAverage).filter(Number.isFinite);
+        const averageRubric = averages.length
+          ? averages.reduce((sum, score) => sum + score, 0) / averages.length
+          : null;
+        const progress = averageRubric === null ? 0 : Math.round(averageRubric * 20);
+        return `<article class="staff-hazard-card"><div><strong>${escapeHTML(hazard)}</strong><span>${evaluations.length} evaluation${evaluations.length === 1 ? "" : "s"}</span></div>${averageRubric === null
+          ? `<p>No instructor ratings recorded yet.</p>`
+          : `<div class="resident-progress-track" role="progressbar" aria-label="${escapeHTML(hazard)} rubric average" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress}"><span style="width:${progress}%"></span></div><p>Average instructor rubric: ${averageRubric.toFixed(1)} / 5</p>`}</article>`;
+      }).join("");
       return `<div class="role-dashboard role-dashboard-staff">${pageHeader("STAFF · INSTRUCTOR", "My assigned training", "View and update only the training programs assigned to your instructor account.", `<button class="button button-primary" data-navigate="programs">View assigned programs</button>`)}
         <section class="stats-grid" aria-label="Assigned training overview">
           <article class="stat-card"><div class="stat-top"><span class="stat-label">Assigned programs</span><span class="stat-icon">▤</span></div><p class="stat-value">${data.programs.length}</p><p class="stat-note">${upcomingAssigned.length} scheduled</p></article>
-          <article class="stat-card"><div class="stat-top"><span class="stat-label">Disaster categories</span><span class="stat-icon">◈</span></div><p class="stat-value">${new Set(data.programs.map(program => program.disasterType || "General preparedness")).size}</p><p class="stat-note">Across assigned programs</p></article>
-          <article class="stat-card"><div class="stat-top"><span class="stat-label">Assigned residents</span><span class="stat-icon">♙</span></div><p class="stat-value">${assignedParticipants.length}</p><p class="stat-note">Resident roster for your programs</p></article>
-          <article class="stat-card"><div class="stat-top"><span class="stat-label">Attendance recorded</span><span class="stat-icon">✓</span></div><p class="stat-value">${attendanceCount}</p><p class="stat-note">Manual roster check-ins</p></article>
+          <article class="stat-card"><div class="stat-top"><span class="stat-label">Registered residents</span><span class="stat-icon">♙</span></div><p class="stat-value">${assignedParticipants.length}</p><p class="stat-note">In assigned sessions and zones</p></article>
+          <article class="stat-card"><div class="stat-top"><span class="stat-label">Active residents</span><span class="stat-icon">◷</span></div><p class="stat-value">${activeResidentCount}</p><p class="stat-note">Confirmed in scheduled sessions</p></article>
+          <article class="stat-card"><div class="stat-top"><span class="stat-label">Completed training</span><span class="stat-icon">✓</span></div><p class="stat-value">${completedResidentCount}</p><p class="stat-note">Present in completed sessions</p></article>
+          <article class="stat-card"><div class="stat-top"><span class="stat-label">Recorded evaluations</span><span class="stat-icon">▥</span></div><p class="stat-value">${data.evaluations.length}</p><p class="stat-note">${attendanceCount} manual check-ins recorded</p></article>
         </section>
-        <article class="panel"><div class="panel-header"><h2>My upcoming training</h2><button class="panel-link" data-navigate="programs">View assigned programs →</button></div><div class="table-wrap"><table><thead><tr><th>Program</th><th>Disaster type</th><th>Date</th><th>Location</th><th>Status</th></tr></thead><tbody>${upcomingAssigned.map(item => `<tr><td class="primary-cell">${escapeHTML(item.title)}</td><td>${escapeHTML(item.disasterType || "General preparedness")}</td><td>${formatDate(item.date)}</td><td>${escapeHTML(item.location)}</td><td>${badge(item.status)}</td></tr>`).join("") || emptyRow(5, "No upcoming assigned training", "Programs assigned to your instructor account will appear here.")}</tbody></table></div></article>
+        <section class="panel staff-hazard-analytics"><div class="panel-header"><div><p class="eyebrow">ASSIGNED PROGRAMS ONLY</p><h2>Hazard readiness summary</h2></div><button class="panel-link" data-navigate="evaluations">Review assessments →</button></div><p class="panel-note">Bars show averages of instructor rubric ratings for evaluated residents in your assigned sessions. This is not an AI score, geographic heatmap, or community-wide readiness estimate.</p><div class="staff-hazard-grid">${hazardAnalytics || `<div class="empty-state"><strong>No assigned hazard categories</strong>Assigned training categories will appear here.</div>`}</div></section>
+        <section class="content-grid">
+          <article class="panel"><div class="panel-header"><h2>My upcoming training</h2><button class="panel-link" data-navigate="programs">View assigned programs →</button></div><div class="table-wrap"><table><thead><tr><th>Program</th><th>Disaster type</th><th>Date</th><th>Location</th><th>Status</th></tr></thead><tbody>${upcomingAssigned.slice(0, 5).map(item => `<tr><td class="primary-cell">${escapeHTML(item.title)}</td><td>${escapeHTML(item.disasterType || "General preparedness")}</td><td>${formatDate(item.date)}</td><td>${escapeHTML(item.location)}</td><td>${badge(item.status)}</td></tr>`).join("") || emptyRow(5, "No upcoming assigned training", "Programs assigned to your instructor account will appear here.")}</tbody></table></div></article>
+          <article class="panel"><div class="panel-header"><h2>Recent field activity</h2><button class="panel-link" data-navigate="reports">Open field reports →</button></div><div class="role-report-list">${recentFieldNotes.map(activity => `<article class="role-report-item"><strong>${escapeHTML(activity.operationType)}</strong><span>${escapeHTML(byId("programs", activity.programId)?.title || "Assigned session")} · ${formatDate(String(activity.createdAt || "").slice(0, 10))} · ${escapeHTML(activity.details || activity.aarNotes || "No additional notes.")}</span></article>`).join("") || `<div class="empty-state"><strong>No field activity yet</strong>Field incidents and after-action submissions will appear here.</div>`}</div></article>
+        </section>
+        <h2 class="section-title">Quick actions</h2>
+        <section class="action-grid" aria-label="Instructor quick actions">
+          <button class="action-card" data-navigate="participants"><span class="action-icon">♙</span><span><strong>Open assigned roster</strong><small>Check attendance or register a walk-in</small></span></button>
+          <button class="action-card" data-action="staff-new" data-operation-type="Field incident"><span class="action-icon">⚑</span><span><strong>Log a field incident</strong><small>Record an observation for your assigned drill</small></span></button>
+          <button class="action-card" data-action="staff-new" data-operation-type="Headcount &amp; AAR"><span class="action-icon">▧</span><span><strong>Submit headcount &amp; AAR</strong><small>Record totals and follow-up recommendations</small></span></button>
+          <button class="action-card" data-action="export-staff-field-reports"><span class="action-icon">↓</span><span><strong>Export field reports</strong><small>Download assigned field records as CSV</small></span></button>
+        </section>
         <h2 class="section-title">Field execution &amp; assistance</h2>
         <section class="workspace-module-grid" aria-label="Staff field operations">
           <article class="workspace-module-card"><span class="workspace-module-icon">♙</span><div><h3>Assigned resident roster</h3><p>Review enrolled residents and priority evacuation flags for your assigned sessions and zones.</p></div><button class="panel-link" data-navigate="participants">Open roster &amp; attendance →</button></article>
           <article class="workspace-module-card"><span class="workspace-module-icon">▣</span><div><h3>Attendance &amp; simulation</h3><p>Use the assigned digital roster or QR camera check-in, and log supervised exercise events.</p></div><button class="panel-link" data-navigate="participants">Open attendance roster →</button><span class="workspace-module-status">QR camera support depends on browser and secure context</span></article>
           <article class="workspace-module-card"><span class="workspace-module-icon">＋</span><div><h3>Walk-in registrations</h3><p>Capture on-ground resident details and assistance flags for an assigned session.</p></div><button class="panel-link" data-navigate="participants">Register a walk-in →</button></article>
           <article class="workspace-module-card"><span class="workspace-module-icon">⚑</span><div><h3>Field reports &amp; AAR notes</h3><p>Submit incident observations and zone headcounts to support municipal after-action review.</p></div><button class="panel-link" data-navigate="reports">Open field reporting →</button><span class="workspace-module-status">${fieldNoteCount} field note${fieldNoteCount === 1 ? "" : "s"} submitted</span></article>
-          <article class="workspace-module-card"><span class="workspace-module-icon">☆</span><div><h3>Instructor &amp; peer evaluation</h3><p>Complete a self-assessment and give structured feedback to a co-responder.</p></div><button class="panel-link" data-navigate="evaluations">Open instructor reviews →</button></article>
+          <article class="workspace-module-card"><span class="workspace-module-icon">☆</span><div><h3>Resident performance review</h3><p>Review instructor-recorded scores and rule-based follow-up suggestions for residents in your assigned sessions.</p></div><button class="panel-link" data-navigate="evaluations">Open resident assessments →</button></article>
+          <article class="workspace-module-card"><span class="workspace-module-icon">◷</span><div><h3>Instructor &amp; peer evaluation</h3><p>Complete a self-assessment and give structured feedback to a co-responder.</p></div><button class="panel-link" data-navigate="evaluations">Open instructor reviews →</button></article>
         </section>
+        <p class="panel-note">Account invitations, role changes, scenario authoring, announcements, and security settings remain Admin-controlled.</p>
       </div>`;
     }
     const isAdmin = currentProfile?.role === "admin";
@@ -2352,6 +2616,11 @@
         <article class="panel"><div class="panel-header"><h2>Upcoming training</h2><button class="panel-link" data-navigate="programs">View programs →</button></div><div class="table-wrap"><table><thead><tr><th>Program</th><th>Date</th><th>Focus</th><th>Status</th></tr></thead><tbody>${rows || emptyRow(4, "No upcoming training", canManageWorkspace() ? "Schedule a training program to see it here." : "Upcoming programs will appear here when scheduled.")}</tbody></table></div></article>
         <article class="panel"><div class="panel-header"><h2>Municipal readiness</h2><span class="badge badge-green">Evaluation indicator</span></div><div class="readiness-card"><p class="eyebrow">AVERAGE DRILL EVALUATION</p><div class="readiness-score">${average}<span>/ 100</span></div><div class="progress-track"><div class="progress-fill" style="width:${average}%"></div></div><p>${data.evaluations.length ? `Based on ${data.evaluations.length} recorded participant ${data.evaluations.length === 1 ? "evaluation" : "evaluations"}. This is a drill-performance indicator, not a population-wide readiness index.` : "Record participant evaluations after municipal drills. Resident completion tracking is needed for a population-wide readiness index."}</p></div></article>
       </section>
+      ${isAdmin ? `<section class="panel admin-ai-analytics"><div class="panel-header"><div><p class="eyebrow">KABALIKAT AI · AGGREGATE RESULTS</p><h2>Practice readiness &amp; knowledge gaps</h2></div><span class="badge badge-blue">${aiAssessments.length} assessments</span></div>${aiAssessmentsUnavailable
+        ? `<div class="callout"><span>ⓘ</span><span>AI assessment storage is not installed. Apply the KABALIKAT AI migration before enabling saved scores.</span></div>`
+        : aiAssessments.length
+          ? `<p class="panel-note">Average rubric score: <strong>${aiAverage}/100</strong> · Need Improvement: ${aiClassCounts["Need Improvement"] || 0} · Competent: ${aiClassCounts.Competent || 0} · Disaster-Ready: ${aiClassCounts["Disaster-Ready"] || 0}. These are submitted practice attempts, not a population-wide or machine-learning readiness prediction.</p><div class="admin-ai-analytics-grid"><section><h3>Common learning gaps</h3>${[...aiGapCounts.entries()].sort((a, b) => b[1] - a[1]).map(([gap, count]) => `<p><strong>${escapeHTML(gap)}</strong><span>${count} assessment${count === 1 ? "" : "s"}</span></p>`).join("") || `<p>No rubric gaps recorded.</p>`}</section><section><h3>Zone-level practice trends</h3><ul>${aiZoneRows || "<li>Zone-level trends appear when assessments are linked to assigned sessions.</li>"}</ul><p class="panel-note">Groups with fewer than five assessed residents are suppressed for privacy.</p></section></div>`
+          : `<div class="empty-state"><strong>No KABALIKAT assessments yet</strong>Resident practice attempts appear here after the AI assessment migration and secure function are configured.</div>`}</section>` : ""}
       ${canManageWorkspace() ? `<h2 class="section-title">Quick actions</h2>
       <section class="action-grid">
         <button class="action-card" data-create="programs"><span class="action-icon">＋</span><span><strong>Plan a training</strong><small>Schedule a preparedness session</small></span></button>
@@ -2401,6 +2670,7 @@
   }
   function renderBrowseDrills() {
     const profile = residentProfileDefaults();
+    const lessonProgress = residentLessonProgress(profile);
     const enrolledProgramIds = new Set(userSessionRecords()
       .filter(session => session.status !== "Cancelled").map(session => session.programId));
     const programs = data.programs
@@ -2417,21 +2687,68 @@
     }).join("");
     const scenarios = data.scenarios.map(scenario => {
       const options = String(scenario.decisionOptions || "").split(/\r?\n/).map(option => option.trim()).filter(Boolean);
-      const decision = `<div class="simulation-decision"><button class="button button-primary" type="button" data-action="start-resident-simulation" data-scenario-id="${escapeHTML(scenario.id)}">Start 30-second scenario</button>${scenario.decisionQuestion ? `<strong>${escapeHTML(scenario.decisionQuestion)}</strong>` : `<strong>Review the scenario and follow the safety steps.</strong>`}<p class="simulation-countdown" data-simulation-countdown aria-live="polite">Start the scenario to begin the decision timer.</p><p class="simulation-event" data-simulation-events aria-live="polite"></p>${options.length ? `<div class="simulation-options">${options.map((option, index) => `<button class="button button-secondary" type="button" data-action="answer-scenario" data-scenario-id="${escapeHTML(scenario.id)}" data-option-index="${index}" disabled>${escapeHTML(option)}</button>`).join("")}</div>` : ""}<p class="simulation-feedback" data-scenario-feedback aria-live="polite"></p></div>`;
-      return `<article class="drill-browser-card"><span class="badge badge-amber">${escapeHTML(scenario.hazard)}</span><h3>${escapeHTML(scenario.title)}</h3><p>${escapeHTML(scenario.objectives || "Preparedness drill")}</p><span>${escapeHTML(scenario.duration)} minutes · ${escapeHTML(scenario.severity)} intensity${scenario.affectedZone ? ` · ${escapeHTML(scenario.affectedZone)}` : ""}${scenario.occurrenceTime ? ` · ${escapeHTML(scenario.occurrenceTime)}` : ""}</span>${decision}</article>`;
+      const procedureSteps = String(scenario.proceduralSteps || "").split(/\r?\n/)
+        .map(step => step.replace(/^\s*\d+[.)]\s*/, "").trim()).filter(Boolean);
+      const tutorialSteps = String(scenario.steps || "").split(/\r?\n/)
+        .map(step => step.replace(/^\s*\d+[.)]\s*/, "").trim()).filter(Boolean);
+      const tutorial = `<details class="simulation-tutorial"><summary>Pre-simulation walkthrough</summary><p>${escapeHTML(scenario.objectives || "Review the scenario before starting.")}</p>${tutorialSteps.length ? `<ol>${tutorialSteps.map(step => `<li>${escapeHTML(step)}</li>`).join("")}</ol>` : `<p class="panel-note">No facilitator steps are configured for this scenario yet. Follow the instructor's briefing.</p>`}<p class="panel-note">Practice exercise only; it does not send an emergency alert or replace official instructions.</p></details>`;
+      const decisionSeconds = scenarioDecisionWindowSeconds(scenario);
+      const procedure = procedureSteps.length
+        ? `<div class="simulation-procedure-order"><strong>Practice the action sequence</strong><p>Select each action in the safest order after starting the timer.</p><ol>${procedureSteps.map((step, index) => `<li><button class="button button-secondary" type="button" data-action="record-procedure-step" data-step-index="${index}" disabled>${escapeHTML(step)}</button></li>`).join("")}</ol></div>`
+        : `<p class="panel-note">Procedural scoring is not configured for this scenario.</p>`;
+      const decision = `<div class="simulation-decision"><button class="button button-primary" type="button" data-action="start-resident-simulation" data-scenario-id="${escapeHTML(scenario.id)}">Start ${decisionSeconds}-second scenario</button>${scenario.decisionQuestion ? `<strong>${escapeHTML(scenario.decisionQuestion)}</strong>` : `<strong>Review the scenario and follow the safety steps.</strong>`}<p class="simulation-countdown" data-simulation-countdown aria-live="polite">Start the scenario to begin the decision timer.</p><p class="simulation-event" data-simulation-events aria-live="polite"></p>${options.length ? `<div class="simulation-options">${options.map((option, index) => `<button class="button button-secondary" type="button" data-action="answer-scenario" data-scenario-id="${escapeHTML(scenario.id)}" data-option-index="${index}" disabled>${escapeHTML(option)}</button>`).join("")}</div>` : ""}${procedure}<p class="simulation-feedback" data-scenario-feedback aria-live="polite"></p></div>`;
+      return `<article class="drill-browser-card"><span class="badge badge-amber">${escapeHTML(scenario.hazard)}</span><h3>${escapeHTML(scenario.title)}</h3><p>${escapeHTML(scenario.objectives || "Preparedness drill")}</p><span>${escapeHTML(scenario.duration)} minutes · ${escapeHTML(scenario.severity)} intensity${scenario.affectedZone ? ` · ${escapeHTML(scenario.affectedZone)}` : ""}${scenario.occurrenceTime ? ` · ${escapeHTML(scenario.occurrenceTime)}` : ""}</span>${tutorial}${decision}</article>`;
     }).join("");
     const disasterTypes = uniqueValues(programs, "disasterType");
     content.innerHTML = `${pageHeader("CAINTA, RIZAL · RESIDENT LEARNING", "Learning & Simulation", "Explore municipal safety guides, upcoming training, and practice scenarios.")}
       <div class="toolbar"><label class="search-box"><span>⌕</span><input type="search" data-drill-search placeholder="Search training or location" aria-label="Search training programs"></label><select data-user-drill-filter aria-label="Filter by disaster type"><option value="">All disaster types</option>${disasterTypes.map(type => `<option>${escapeHTML(type)}</option>`).join("")}</select></div>
       <div class="callout"><span>ⓘ</span><span>Upcoming sessions and in-app announcements are listed below. Enable phone alerts from the notification bell; device permission and the municipal push service are required. Email reminders depend on the municipal Gmail setup.</span></div>
-      <section class="learning-guide-grid" aria-label="Disaster safety lessons">
-        <article class="learning-guide-card"><span class="badge badge-blue">Earthquake</span><h2>Drop, Cover, and Hold On</h2><p>Drop to your hands and knees, cover your head and neck beneath sturdy furniture if possible, and hold on until the shaking stops.</p><button class="button button-secondary" data-action="complete-resident-lesson" data-lesson-id="earthquake">${profile.completedLessons.includes("earthquake") ? "Lesson completed" : "Mark lesson complete"}</button></article>
-        <article class="learning-guide-card"><span class="badge badge-red">Fire</span><h2>PASS extinguisher method</h2><p>Pull the pin, Aim at the base of the fire, Squeeze the handle, and Sweep side to side. Use an extinguisher only when safe and trained; otherwise evacuate and call for help.</p><button class="button button-secondary" data-action="complete-resident-lesson" data-lesson-id="fire">${profile.completedLessons.includes("fire") ? "Lesson completed" : "Mark lesson complete"}</button></article>
-        <article class="learning-guide-card"><span class="badge badge-amber">Flood / Typhoon</span><h2>Follow evacuation guidance</h2><p>Follow official warnings and designated evacuation routes. Never walk or drive through floodwater.</p><button class="button button-secondary" data-action="complete-resident-lesson" data-lesson-id="flood-typhoon">${profile.completedLessons.includes("flood-typhoon") ? "Lesson completed" : "Mark lesson complete"}</button></article>
+      <section class="panel resident-learning-progress-panel" aria-label="Safety guide progress">
+        <div class="panel-header"><div><p class="eyebrow">YOUR PROGRESS</p><h2>Hazard-based safety guides</h2></div><strong>${lessonProgress.completedCount}/${lessonProgress.total}</strong></div>
+        <div class="resident-progress-track" role="progressbar" aria-label="Safety guide completion" aria-valuemin="0" aria-valuemax="${lessonProgress.total}" aria-valuenow="${lessonProgress.completedCount}" aria-valuetext="${lessonProgress.completedCount} of ${lessonProgress.total} guides completed"><span style="width:${lessonProgress.percent}%"></span></div>
+        <p>${lessonProgress.completedCount} of ${lessonProgress.total} guides marked complete. Supplementary materials may require completed guides; basic emergency safety information stays accessible.</p>
       </section>
-      <section class="drill-browser-section"><div class="section-heading"><div><p class="eyebrow">MUNICIPAL LEARNING LIBRARY</p><h2>Guides &amp; materials</h2></div></div><section class="material-library-grid">${data.materials.filter(material => material.published).map(material => `<article class="material-library-card"><div class="material-card-meta"><span class="badge badge-blue">${escapeHTML(material.materialType)}</span><span>${escapeHTML(material.disasterType || "General preparedness")}</span></div><h3>${escapeHTML(material.title)}</h3><p>${escapeHTML(material.description || "Preparedness learning resource")}</p>${material.url ? `<a class="button button-secondary" href="${escapeHTML(material.url)}" target="_blank" rel="noopener noreferrer">Open material ↗</a>` : ""}</article>`).join("") || `<div class="panel empty-state"><strong>No published materials yet</strong>Municipal learning guides and media will appear here when published.</div>`}</section></section>
+      <section class="learning-guide-grid" aria-label="Disaster safety lessons">
+        <article class="learning-guide-card"><span class="badge badge-blue">Earthquake</span><h2>Drop, Cover, and Hold On</h2><p>Drop to your hands and knees, cover your head and neck beneath sturdy furniture if possible, and hold on until the shaking stops.</p><p class="resident-lesson-prerequisite">Prerequisite: none · always accessible</p><button class="button button-secondary" data-action="complete-resident-lesson" data-lesson-id="earthquake"${profile.completedLessons.includes("earthquake") ? " disabled aria-pressed=\"true\"" : " aria-pressed=\"false\""}>${profile.completedLessons.includes("earthquake") ? "Lesson completed" : "Mark lesson complete"}</button></article>
+        <article class="learning-guide-card"><span class="badge badge-red">Fire</span><h2>PASS extinguisher method</h2><p>Pull the pin, Aim at the base of the fire, Squeeze the handle, and Sweep side to side. Use an extinguisher only when safe and trained; otherwise evacuate and call for help.</p><p class="resident-lesson-prerequisite">Prerequisite: none · always accessible</p><button class="button button-secondary" data-action="complete-resident-lesson" data-lesson-id="fire"${profile.completedLessons.includes("fire") ? " disabled aria-pressed=\"true\"" : " aria-pressed=\"false\""}>${profile.completedLessons.includes("fire") ? "Lesson completed" : "Mark lesson complete"}</button></article>
+        <article class="learning-guide-card"><span class="badge badge-amber">Flood / Typhoon</span><h2>Follow evacuation guidance</h2><p>Follow official warnings and designated evacuation routes. Never walk or drive through floodwater.</p><p class="resident-lesson-prerequisite">Prerequisite: none · always accessible</p><button class="button button-secondary" data-action="complete-resident-lesson" data-lesson-id="flood-typhoon"${profile.completedLessons.includes("flood-typhoon") ? " disabled aria-pressed=\"true\"" : " aria-pressed=\"false\""}>${profile.completedLessons.includes("flood-typhoon") ? "Lesson completed" : "Mark lesson complete"}</button></article>
+      </section>
+      <section class="drill-browser-section"><div class="section-heading"><div><p class="eyebrow">MUNICIPAL LEARNING LIBRARY</p><h2>Guides &amp; materials</h2></div></div><section class="material-library-grid">${data.materials.filter(material => material.published).map(material => {
+        const prerequisites = Array.isArray(material.prerequisiteLessons) ? material.prerequisiteLessons : [];
+        const incompletePrerequisites = prerequisites.filter(lessonId => !profile.completedLessons.includes(lessonId));
+        const lessonNames = { earthquake: "Earthquake basics", fire: "Fire safety", "flood-typhoon": "Flood and typhoon safety" };
+        const prerequisiteText = prerequisites.length
+          ? `Prerequisites: ${prerequisites.map(lessonId => lessonNames[lessonId] || lessonId).join(", ")}`
+          : "Prerequisites: none";
+        const action = incompletePrerequisites.length
+          ? `<p class="material-prerequisite-lock">Locked until you complete: ${incompletePrerequisites.map(lessonId => lessonNames[lessonId] || lessonId).join(", ")}</p>`
+          : material.storagePath
+            ? `<button class="button button-secondary" type="button" data-action="open-material" data-path="${escapeHTML(material.storagePath)}">Open uploaded material ↗</button>`
+            : material.url ? `<a class="button button-secondary" href="${escapeHTML(material.url)}" target="_blank" rel="noopener noreferrer">Open material ↗</a>` : "";
+        return `<article class="material-library-card"><div class="material-card-meta"><span class="badge badge-blue">${escapeHTML(material.materialType)}</span><span>${escapeHTML(material.disasterType || "General preparedness")}</span></div><h3>${escapeHTML(material.title)}</h3><p>${escapeHTML(material.description || "Preparedness learning resource")}</p><small>${escapeHTML(prerequisiteText)}</small>${action}</article>`;
+      }).join("") || `<div class="panel empty-state"><strong>No published materials yet</strong>Municipal learning guides and media will appear here when published.</div>`}</section><p class="panel-note">Basic emergency safety guides stay accessible; only supplementary materials can have prerequisites.</p></section>
       <section class="program-browser-grid" id="program-browser-grid">${cards || `<div class="panel empty-state"><strong>No upcoming training</strong>New training programs will appear here when announced.</div>`}</section>
       <section class="drill-browser-section"><div class="section-heading"><div><p class="eyebrow">PRACTICE & PREPARE</p><h2>Drill scenarios</h2></div></div><section class="drill-browser-grid">${scenarios || `<div class="panel empty-state"><strong>No drills available</strong>Preparedness drills will appear here when added.</div>`}</section></section>`;
+  }
+  async function openTrainingMaterial(storagePath) {
+    const material = data.materials.find(item => item.storagePath === storagePath);
+    if (!material || (!canManageWorkspace() && !material.published)) {
+      showToast("This learning material is not available to your account.", true);
+      return;
+    }
+    if (workspaceOffline || !navigator.onLine || !supabaseClient) {
+      showToast("Reconnect to the internet to open this uploaded material.", true);
+      return;
+    }
+    const { data: signedFile, error } = await supabaseClient.storage
+      .from("training-materials")
+      .createSignedUrl(storagePath, 300);
+    if (error || !signedFile?.signedUrl) {
+      console.error("Unable to create a signed link for training material:", error);
+      showToast(`Could not open this material: ${error?.message || "A signed download link was not returned."}`, true);
+      return;
+    }
+    window.location.assign(signedFile.signedUrl);
   }
   async function enrollInProgram(programId) {
     const program = byId("programs", programId);
@@ -2527,7 +2844,7 @@
       <div class="toolbar"><label class="search-box"><span>⌕</span><input type="search" data-search="programs" placeholder="Search programs, focus, or location" aria-label="Search training programs"></label><select data-filter="programs" data-filter-key="status" aria-label="Filter programs by status"><option value="">All statuses</option><option>Scheduled</option><option>Completed</option><option>Cancelled</option></select><select data-filter="programs" data-filter-key="disasterType" aria-label="Filter programs by disaster type"><option value="">All disaster types</option>${uniqueValues(data.programs, "disasterType").map(type => `<option>${escapeHTML(type)}</option>`).join("")}</select></div>
       ${tableShell(["Program", "Disaster type", "Date & time", "Focus", "Venue", "Enrolled", "Status", "Actions"].filter((header) => canEditPrograms || header !== "Actions"), rows, "records-table")}
       ${canManageWorkspace() ? `<section class="panel program-protocol-panel"><div class="panel-header"><div><p class="eyebrow">DISASTER TYPES &amp; PROTOCOLS</p><h2>Standard safety guidelines</h2></div><span class="badge badge-blue">Municipal reference</span></div><div class="program-protocol-grid"><article><strong>Earthquake</strong><span>Drop, Cover, and Hold On. Protect your head and neck; after shaking stops, follow the designated evacuation route.</span></article><article><strong>Fire</strong><span>Use PASS only if trained and it is safe: Pull the pin, Aim at the fire's base, Squeeze, and Sweep. Otherwise evacuate and alert responders.</span></article><article><strong>Flood / Typhoon</strong><span>Follow official warnings and pre-emptive evacuation instructions. Move to designated safe areas and never enter floodwater.</span></article></div><p class="panel-note">Review official advisories and local emergency-management guidance when maintaining municipal protocols.</p></section>
-      <section class="panel program-protocol-panel"><div class="panel-header"><div><p class="eyebrow">RESIDENT-FACING RESOURCES</p><h2>Learning material repository</h2></div><button class="button button-primary" data-create="materials">＋ Add material</button></div><div class="material-library-grid">${data.materials.slice().sort((a, b) => a.title.localeCompare(b.title)).map(material => `<article class="material-library-card"><div class="material-card-meta"><span class="badge badge-blue">${escapeHTML(material.materialType)}</span>${badge(material.published ? "Published" : "Draft")}</div><h3>${escapeHTML(material.title)}</h3><p>${escapeHTML(material.description || material.disasterType || "Municipal learning resource")}</p><small>${escapeHTML(material.disasterType || "General preparedness")} · ${escapeHTML(material.audience || "Residents")}</small><div class="material-card-actions">${material.url ? `<a class="button button-secondary" href="${escapeHTML(material.url)}" target="_blank" rel="noopener noreferrer">Open material ↗</a>` : ""}${actions("materials", material.id)}</div></article>`).join("") || `<div class="empty-state"><strong>No learning materials yet</strong>Add a document, presentation, video, hazard map, or family-preparedness guide link.</div>`}</div><p class="panel-note">The repository stores HTTPS resource links. Direct file uploads require a configured, access-controlled municipal storage bucket.</p></section>` : ""}${canManageAssignedPrograms() ? `<section class="panel program-protocol-panel"><div class="panel-header"><div><p class="eyebrow">INSTRUCTOR RESOURCES</p><h2>Materials for assigned sessions</h2></div><span class="badge badge-blue">${data.materials.length} published</span></div><div class="material-library-grid">${data.materials.slice().sort((a, b) => a.title.localeCompare(b.title)).map(material => `<article class="material-library-card"><div class="material-card-meta"><span class="badge badge-blue">${escapeHTML(material.materialType)}</span><span>${escapeHTML(material.disasterType || "General preparedness")}</span></div><h3>${escapeHTML(material.title)}</h3><p>${escapeHTML(material.description || "Instructor learning resource")}</p><small>${escapeHTML(material.audience || "Municipal responders")}</small>${material.url ? `<a class="button button-secondary" href="${escapeHTML(material.url)}" target="_blank" rel="noopener noreferrer">View resource ↗</a>` : ""}</article>`).join("") || `<div class="empty-state"><strong>No published instructor materials</strong>Published municipal resources will be listed here.</div>`}</div><p class="panel-note">Only published links are available to instructors; direct file downloads require configured storage.</p></section>` : ""}`;
+      <section class="panel program-protocol-panel"><div class="panel-header"><div><p class="eyebrow">RESIDENT-FACING RESOURCES</p><h2>Learning material repository</h2></div><button class="button button-primary" data-create="materials">＋ Add material</button></div><div class="material-library-grid">${data.materials.slice().sort((a, b) => a.title.localeCompare(b.title)).map(material => `<article class="material-library-card"><div class="material-card-meta"><span class="badge badge-blue">${escapeHTML(material.materialType)}</span>${badge(material.published ? "Published" : "Draft")}</div><h3>${escapeHTML(material.title)}</h3><p>${escapeHTML(material.description || material.disasterType || "Municipal learning resource")}</p><small>${escapeHTML(material.disasterType || "General preparedness")} · ${escapeHTML(material.audience || "Residents")}</small><div class="material-card-actions">${material.storagePath ? `<button class="button button-secondary" type="button" data-action="open-material" data-path="${escapeHTML(material.storagePath)}">Open upload ↗</button>` : material.url ? `<a class="button button-secondary" href="${escapeHTML(material.url)}" target="_blank" rel="noopener noreferrer">Open material ↗</a>` : ""}${actions("materials", material.id)}</div></article>`).join("") || `<div class="empty-state"><strong>No learning materials yet</strong>Add a document, presentation, video, hazard map, or family-preparedness guide link.</div>`}</div><p class="panel-note">Upload PDFs, images, and short videos to private workspace storage, or add an external HTTPS resource link.</p></section>` : ""}${canManageAssignedPrograms() ? `<section class="panel program-protocol-panel"><div class="panel-header"><div><p class="eyebrow">INSTRUCTOR RESOURCES</p><h2>Materials for assigned sessions</h2></div><span class="badge badge-blue">${data.materials.length} published</span></div><div class="material-library-grid">${data.materials.slice().sort((a, b) => a.title.localeCompare(b.title)).map(material => `<article class="material-library-card"><div class="material-card-meta"><span class="badge badge-blue">${escapeHTML(material.materialType)}</span><span>${escapeHTML(material.disasterType || "General preparedness")}</span></div><h3>${escapeHTML(material.title)}</h3><p>${escapeHTML(material.description || "Instructor learning resource")}</p><small>${escapeHTML(material.audience || "Municipal responders")}</small>${material.storagePath ? `<button class="button button-secondary" type="button" data-action="open-material" data-path="${escapeHTML(material.storagePath)}">View upload ↗</button>` : material.url ? `<a class="button button-secondary" href="${escapeHTML(material.url)}" target="_blank" rel="noopener noreferrer">View resource ↗</a>` : ""}</article>`).join("") || `<div class="empty-state"><strong>No published instructor materials</strong>Published municipal resources will be listed here.</div>`}</div><p class="panel-note">Only published links are available to instructors; uploaded files use private signed links.</p></section>` : ""}`;
   }
   function renderStaffActivityLog(types, title) {
     const records = data.staffActivities.filter(activity => types.includes(activity.operationType))
@@ -2544,7 +2861,7 @@
           .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
         const currentState = controls[0]?.status || "Not deployed";
         const events = data.staffActivities.filter(activity => activity.programId === program.id && activity.scenarioId === scenario.id);
-        return `<article class="panel staff-operation-card"><div class="panel-header"><div><p class="eyebrow">${escapeHTML(program.title)}</p><h2>${escapeHTML(scenario.title)}</h2></div>${badge(currentState)}</div><p>${escapeHTML(scenario.hazard)} · ${escapeHTML(scenario.severity)} · ${escapeHTML(scenario.affectedZone || program.zone || "Zone not specified")} · ${escapeHTML(scenario.occurrenceTime || "Time not specified")}</p><p>${escapeHTML(scenario.objectives || "No objectives recorded")}</p><div class="staff-operation-actions"><button class="button button-primary" data-action="staff-new" data-operation-type="Scenario control" data-status="Active" data-program-id="${program.id}" data-scenario-id="${scenario.id}">Activate</button><button class="button button-secondary" data-action="staff-new" data-operation-type="Scenario control" data-status="Paused" data-program-id="${program.id}" data-scenario-id="${scenario.id}">Pause</button><button class="button button-secondary" data-action="staff-new" data-operation-type="Scenario control" data-status="Completed" data-program-id="${program.id}" data-scenario-id="${scenario.id}">End exercise</button><button class="button button-secondary" data-action="staff-new" data-operation-type="Facilitator intervention" data-program-id="${program.id}" data-scenario-id="${scenario.id}">Add facilitator prompt</button><button class="button button-secondary" data-action="staff-new" data-operation-type="Simulation response" data-program-id="${program.id}" data-scenario-id="${scenario.id}">Log participant response</button></div><p class="panel-note">${events.length} manually recorded live exercise event${events.length === 1 ? "" : "s"}. Status and response updates are not automatic GPS or background tracking.</p></article>`;
+        return `<article class="panel staff-operation-card"><div class="panel-header"><div><p class="eyebrow">${escapeHTML(program.title)}</p><h2>${escapeHTML(scenario.title)}</h2></div>${badge(currentState)}</div><p>${escapeHTML(scenario.hazard)} · ${escapeHTML(scenario.severity)} · ${escapeHTML(scenario.affectedZone || program.zone || "Zone not specified")} · ${escapeHTML(scenario.occurrenceTime || "Time not specified")} · ${scenarioDecisionWindowSeconds(scenario)}s decision window</p><p>${escapeHTML(scenario.objectives || "No objectives recorded")}</p><div class="staff-operation-actions"><button class="button button-primary" data-action="staff-new" data-operation-type="Scenario control" data-status="Active" data-program-id="${program.id}" data-scenario-id="${scenario.id}">Activate</button><button class="button button-secondary" data-action="staff-new" data-operation-type="Scenario control" data-status="Paused" data-program-id="${program.id}" data-scenario-id="${scenario.id}">Pause</button><button class="button button-secondary" data-action="staff-new" data-operation-type="Scenario control" data-status="Completed" data-program-id="${program.id}" data-scenario-id="${scenario.id}">End exercise</button><button class="button button-secondary" data-action="staff-new" data-operation-type="Facilitator intervention" data-program-id="${program.id}" data-scenario-id="${scenario.id}">Add facilitator prompt</button><button class="button button-secondary" data-action="staff-new" data-operation-type="Simulation response" data-program-id="${program.id}" data-scenario-id="${scenario.id}">Log participant response</button></div><p class="panel-note">${events.length} manually recorded live exercise event${events.length === 1 ? "" : "s"}. Status and response updates are not automatic GPS or background tracking.</p></article>`;
       }).join("");
       content.innerHTML = `${pageHeader("STAFF · SCENARIO OPERATIONS", "Simulation deployment & live monitor", "Deploy only scenarios assigned to your training. Log facilitator prompts and participant responses as they occur.", `<button class="button button-secondary" data-navigate="programs">View assigned sessions</button>`)}
         <div class="callout"><span>ⓘ</span><span><strong>Supervised exercise only.</strong> Deployment controls record exercise state and instructor-entered events; they do not activate physical hazards or automatically track resident location.</span></div>
@@ -2552,11 +2869,11 @@
         ${renderStaffActivityLog(["Scenario control", "Facilitator intervention", "Simulation response"], "Recent simulation events")}`;
       return;
     }
-    const rows = data.scenarios.map(item => `<tr><td class="primary-cell">${escapeHTML(item.title)}<span class="secondary-cell scenario-details">${escapeHTML(item.objectives || "No objectives added")}</span></td><td>${escapeHTML(item.hazard)}</td><td>${badge(item.severity)}</td><td>${escapeHTML(item.affectedZone || "Not set")} · ${escapeHTML(item.occurrenceTime || "Not set")}</td><td>${item.decisionQuestion ? "Branching decision set" : item.steps ? "Steps defined" : "Not defined"}</td><td>${escapeHTML(item.duration)} min</td>${actionsCell("scenarios", item.id)}</tr>`).join("");
-    content.innerHTML = `${pageHeader("CAINTA, RIZAL · SCENARIO BUILDER", pageTitles.scenarios, canManageWorkspace() ? "Set hazard intensity, affected zone, time of occurrence, and branching decision prompts for supervised drills." : "Review hazard simulations, assigned zones, objectives, and safety considerations.", canManageWorkspace() ? `<button class="button button-primary" data-create="scenarios">＋ Build scenario</button>` : "")}
+    const rows = data.scenarios.map(item => `<tr><td class="primary-cell">${escapeHTML(item.title)}<span class="secondary-cell scenario-details">${escapeHTML(item.objectives || "No objectives added")}</span></td><td>${escapeHTML(item.hazard)}</td><td>${badge(item.severity)}</td><td>${escapeHTML(item.affectedZone || "Not set")} · ${escapeHTML(item.occurrenceTime || "Not set")}</td><td>${item.decisionQuestion ? "Decision set" : item.steps ? "Steps defined" : "Not defined"}</td><td>${escapeHTML(item.duration)} min</td><td>${scenarioDecisionWindowSeconds(item)} sec</td>${actionsCell("scenarios", item.id)}</tr>`).join("");
+    content.innerHTML = `${pageHeader("CAINTA, RIZAL · SCENARIO BUILDER", pageTitles.scenarios, canManageWorkspace() ? "Set hazard intensity, affected zone, decision timer, demo guide, and choice feedback for supervised drills." : "Review hazard simulations, assigned zones, objectives, and safety considerations.", canManageWorkspace() ? `<button class="button button-primary" data-create="scenarios">＋ Build scenario</button>` : "")}
       <div class="callout"><span>ⓘ</span><span><strong>Safety first.</strong> Keep exercises controlled and supervised. Clearly brief participants, identify a safety officer, and never introduce real hazards during a simulation.</span></div>
       <div class="toolbar"><label class="search-box"><span>⌕</span><input type="search" data-search="scenarios" placeholder="Search scenarios or hazard type" aria-label="Search scenarios"></label><select data-filter="scenarios" data-filter-key="hazard" aria-label="Filter scenarios by hazard"><option value="">All hazards</option>${uniqueValues(data.scenarios, "hazard").map(v => `<option>${escapeHTML(v)}</option>`).join("")}</select></div>
-      ${tableShell(["Scenario", "Hazard", "Intensity", "Zone / time", "Decision branch", "Duration", "Actions"].filter((header) => canManageWorkspace() || header !== "Actions"), rows, "records-table")}`;
+      ${tableShell(["Scenario", "Hazard", "Intensity", "Zone / time", "Decision prompt", "Duration", "Decision timer", "Actions"].filter((header) => canManageWorkspace() || header !== "Actions"), rows, "records-table")}`;
   }
   function renderParticipants() {
     if (canManageAssignedPrograms()) {
@@ -2633,7 +2950,29 @@
         ? (residentFeedback.reduce((sum, item) => sum + Number(item.rating), 0) / residentFeedback.length).toFixed(1)
         : "—";
       const residentFeedbackRows = residentFeedback.map(item => `<article class="staff-activity-row"><div><strong>${escapeHTML(byId("programs", item.programId)?.title || "Assigned session")}</strong><span>${formatDate(item.date)}</span></div><div><span class="rating-stars" aria-label="${escapeHTML(item.rating)} out of 5">${"★".repeat(Number(item.rating))}${"☆".repeat(5 - Number(item.rating))}</span><small>${escapeHTML(item.rating)} / 5</small></div><p>${escapeHTML(item.comment || "No written comment.")}</p></article>`).join("");
-      content.innerHTML = `${pageHeader("STAFF · PROFESSIONAL DEVELOPMENT", "Instructor reviews & feedback", "Complete a post-session self-assessment, review a co-responder, and check your recorded review history.", `<button class="button button-primary" data-action="staff-new" data-operation-type="Instructor self-assessment">＋ Self-assessment</button><button class="button button-secondary" data-action="staff-new" data-operation-type="Peer review">＋ Peer review</button>`)}
+      const residentEvaluations = data.evaluations.slice()
+        .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+      const passingScore = Number(data.evaluationSettings[0]?.passingScore) || 80;
+      const residentEvaluationRows = residentEvaluations.map(item => {
+        const score = averageScore(item);
+        const participant = data.participants.find(person => person.id === item.participantId);
+        return `<tr><td class="primary-cell">${escapeHTML(participantName(item.participantId))}<span class="secondary-cell">${escapeHTML(programName(participant?.programId))}</span></td><td>${escapeHTML(scenarioName(item.scenarioId))}<span class="secondary-cell">${formatDate(item.date)}</span></td><td>${escapeHTML(item.preparedness)} / 5 · ${escapeHTML(item.response)} / 5 · ${escapeHTML(item.teamwork)} / 5</td><td>${escapeHTML(item.safety)} / 5 · ${escapeHTML(item.accuracy)} / 5</td><td>${item.responseTimeSeconds ? `${escapeHTML(item.responseTimeSeconds)} sec` : "Not recorded"}</td><td class="score-pill">${score}%<span class="secondary-cell">${badge(score >= passingScore ? "Meets target" : "Below target")}</span></td><td>${escapeHTML(item.feedback || "No instructor remarks.")}<span class="secondary-cell">${escapeHTML(evaluationRecommendations(item).join(" "))}</span></td></tr>`;
+      }).join("");
+      const aiAssessmentRows = data.aiAssessments.map(item => `<tr><td class="primary-cell">${escapeHTML(participantName(item.participant_id))}<span class="secondary-cell">${escapeHTML(item.hazard)} · ${formatDate(String(item.created_at || "").slice(0, 10))}</span></td><td>${escapeHTML(item.accuracy_score)}/100</td><td>${escapeHTML(item.response_time_seconds)} sec · ${escapeHTML(item.response_score)}/100</td><td>${item.procedural_score == null ? "Not configured" : `${escapeHTML(item.procedural_score)}/100`}</td><td class="score-pill">${escapeHTML(item.final_score)}/100<span class="secondary-cell">${escapeHTML(item.readiness_class)}</span></td><td>${escapeHTML(Array.isArray(item.knowledge_gaps) ? item.knowledge_gaps.join(", ") : "") || "No gaps recorded"}<span class="secondary-cell">${escapeHTML(item.feedback)}</span></td></tr>`).join("");
+      const knowledgeGaps = instructorRubricFields.map(field => {
+        const scores = residentEvaluations.map(item => Number(item[field.key]))
+          .filter(score => Number.isFinite(score) && score >= 1 && score <= 5);
+        return {
+          label: field.label,
+          belowTarget: scores.filter(score => score < 3).length,
+          average: scores.length ? scores.reduce((sum, score) => sum + score, 0) / scores.length : null
+        };
+      }).sort((a, b) => b.belowTarget - a.belowTarget || (a.average ?? 6) - (b.average ?? 6));
+      const knowledgeGapMarkup = knowledgeGaps.map(gap => `<article class="staff-gap-card"><div><strong>${escapeHTML(gap.label)}</strong><span>${gap.belowTarget} rating${gap.belowTarget === 1 ? "" : "s"} below 3/5</span></div><p>${gap.average === null ? "No ratings recorded." : `Assigned-resident average: ${gap.average.toFixed(1)} / 5`}</p></article>`).join("");
+      content.innerHTML = `${pageHeader("STAFF · INSTRUCTOR REVIEWS", "Resident assessments & feedback", "Review recorded scores and resident comments for assigned programs, then complete your instructor and peer reviews.", `<button class="button button-primary" data-action="staff-new" data-operation-type="Instructor self-assessment">＋ Self-assessment</button><button class="button button-secondary" data-action="staff-new" data-operation-type="Peer review">＋ Peer review</button>`)}
+        <section class="panel staff-resident-assessments"><div class="panel-header"><div><p class="eyebrow">ASSIGNED RESIDENTS · READ ONLY</p><h2>Instructor-recorded assessment review</h2></div><span class="badge badge-blue">${residentEvaluations.length} results</span></div><div class="callout"><span>ⓘ</span><span>These are instructor-recorded rubric scores with rule-based suggestions, not AI-generated assessments. Staff can review assigned results; score editing and approval overrides remain Admin-controlled.</span></div><div class="table-wrap"><table><thead><tr><th>Resident / program</th><th>Scenario / date</th><th>Preparedness / response / teamwork</th><th>Safety / accuracy</th><th>Response time</th><th>Score / target</th><th>Instructor remarks &amp; suggestions</th></tr></thead><tbody>${residentEvaluationRows || emptyRow(7, "No resident assessments yet", "Assigned resident results appear after an Admin records an evaluation.")}</tbody></table></div></section>
+        <section class="panel staff-resident-assessments"><div class="panel-header"><div><p class="eyebrow">KABALIKAT AI · PRACTICE RUBRIC</p><h2>Automated practice assessments</h2></div><span class="badge badge-blue">${data.aiAssessments.length} results</span></div><p class="panel-note">The score is calculated by a transparent rubric; Gemini is used only for the narrative. It is not a validated machine-learning model. Results are visible only for residents assigned to your sessions.</p><div class="table-wrap"><table><thead><tr><th>Resident / hazard</th><th>Accuracy</th><th>Response</th><th>Procedure</th><th>Overall</th><th>Learning gaps &amp; feedback</th></tr></thead><tbody>${aiAssessmentRows || emptyRow(6, aiAssessmentsUnavailable ? "AI assessment storage is not installed" : "No assigned practice assessments", aiAssessmentsUnavailable ? "Apply the KABALIKAT AI migration to enable this review." : "Resident practice results will appear after a scored scenario.")}</tbody></table></div></section>
+        <section class="panel staff-knowledge-gaps"><div class="panel-header"><div><p class="eyebrow">INSTRUCTOR RUBRIC TRENDS</p><h2>Follow-up learning areas</h2></div><span class="badge badge-blue">${residentEvaluations.length} evaluated residents</span></div><p class="panel-note">Counts ratings below 3/5 across your assigned residents. Individual answer choices are not stored, so this is not question-level analytics or an AI finding.</p><div class="staff-gap-grid">${knowledgeGapMarkup}</div></section>
         <section class="stats-grid" aria-label="Instructor review summary"><article class="stat-card"><div class="stat-top"><span class="stat-label">Self-assessments</span><span class="stat-icon">☆</span></div><p class="stat-value">${reviews.filter(item => item.operationType === "Instructor self-assessment").length}</p><p class="stat-note">Submitted for assigned sessions</p></article><article class="stat-card"><div class="stat-top"><span class="stat-label">Peer reviews</span><span class="stat-icon">♙</span></div><p class="stat-value">${reviews.filter(item => item.operationType === "Peer review").length}</p><p class="stat-note">Co-responder feedback entries</p></article><article class="stat-card"><div class="stat-top"><span class="stat-label">Self-rating average</span><span class="stat-icon">★</span></div><p class="stat-value">${selfAverage}<span class="stat-unit"> / 5</span></p><p class="stat-note">Based on your submitted self-assessments</p></article></section>
         <section class="panel staff-activity-log"><div class="panel-header"><div><p class="eyebrow">PERSONAL REVIEW HISTORY</p><h2>Self &amp; peer assessments</h2></div></div>${reviewRows || `<div class="empty-state"><strong>No instructor reviews yet</strong>Submit a self-assessment or peer review after an assigned training session.</div>`}</section>
         <section class="panel staff-activity-log"><div class="panel-header"><div><p class="eyebrow">RESIDENT FEEDBACK</p><h2>Performance feedback viewer</h2></div><span class="badge badge-blue">${residentFeedback.length} responses</span></div><div class="account-summary-strip"><span>Average resident rating <strong>${residentRating} / 5</strong></span></div>${residentFeedbackRows || `<div class="empty-state"><strong>No resident feedback yet</strong>Ratings and comments appear after residents review completed sessions.</div>`}</section>`;
@@ -2667,13 +3006,17 @@
       ${canManageWorkspace() ? `<section class="panel staff-activity-log"><div class="panel-header"><div><p class="eyebrow">INSTRUCTOR PERFORMANCE</p><h2>Resident satisfaction ratings</h2></div><span class="badge badge-blue">${data.trainingFeedback.length} responses</span></div>${instructorFeedbackRows || `<div class="empty-state"><strong>No resident feedback yet</strong>Ratings from completed municipal sessions will appear here.</div>`}</section>` : ""}
       ${tableShell(["Resident / scenario", "Date", "Preparedness", "Response", "Accuracy", "Response time", "Overall", "Result & recommendations", "Actions"].filter((header) => canManageWorkspace() || header !== "Actions"), rows, "records-table")}`;
   }
+  function staffFieldReports() {
+    return data.staffActivities.filter(activity =>
+      ["Field incident", "Headcount & AAR"].includes(activity.operationType)
+    ).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  }
   function renderReports() {
     if (canManageAssignedPrograms()) {
-      const fieldReports = data.staffActivities.filter(activity =>
-        ["Field incident", "Headcount & AAR"].includes(activity.operationType)
-      ).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-      content.innerHTML = `${pageHeader("STAFF · FIELD REPORTING", "Field incidents & after-action notes", "Record on-ground hazards, zone headcounts, and recommendations for Admin review.", `<button class="button button-primary" data-action="staff-new" data-operation-type="Field incident">＋ Log field incident</button><button class="button button-secondary" data-action="staff-new" data-operation-type="Headcount &amp; AAR">＋ Submit headcount &amp; AAR</button>`)}
+      const fieldReports = staffFieldReports();
+      content.innerHTML = `${pageHeader("STAFF · FIELD REPORTING", "Field incidents & after-action notes", "Record on-ground hazards, zone headcounts, and recommendations for Admin review.", `<button class="button button-secondary" data-action="generate-ai-report-summary">Generate AI draft summary</button><button class="button button-secondary" data-action="export-staff-field-reports">↓ Export CSV</button><button class="button button-secondary" data-action="print-staff-field-reports">Print / Save PDF</button><button class="button button-primary" data-action="staff-new" data-operation-type="Field incident">＋ Log field incident</button><button class="button button-secondary" data-action="staff-new" data-operation-type="Headcount &amp; AAR">＋ Submit headcount &amp; AAR</button>`)}
         <div class="callout"><span>ⓘ</span><span>Report observations factually. Headcount totals must reconcile. These entries are staff-submitted field reports, not automatic live sensor data.</span></div>
+        <section class="panel ai-report-summary"><div class="panel-header"><div><p class="eyebrow">GEMINI · HUMAN REVIEW REQUIRED</p><h2>AI after-action draft</h2></div></div><p data-ai-report-summary-text aria-live="polite">Generate a concise draft from aggregate data in your assigned workspace. No resident names or contact details are sent.</p></section>
         <section class="stats-grid" aria-label="Field reporting summary"><article class="stat-card"><div class="stat-top"><span class="stat-label">Incident observations</span><span class="stat-icon">⚑</span></div><p class="stat-value">${fieldReports.filter(item => item.operationType === "Field incident").length}</p><p class="stat-note">Across assigned sessions</p></article><article class="stat-card"><div class="stat-top"><span class="stat-label">Headcount / AAR submissions</span><span class="stat-icon">▧</span></div><p class="stat-value">${fieldReports.filter(item => item.operationType === "Headcount & AAR").length}</p><p class="stat-note">Available to municipal Admin</p></article></section>
         ${renderStaffActivityLog(["Field incident", "Headcount & AAR"], "Submitted field notes")}`;
       return;
@@ -2682,8 +3025,9 @@
       const attendanceRate = item.targetPopulation ? Math.round(Number(item.attendance) / Number(item.targetPopulation) * 100) : null;
       return `<article class="report-card"><div><h3>${escapeHTML(item.title)} ${badge(item.outcome)}</h3><p>${formatDate(item.date)} · ${escapeHTML(item.startTime || "Start time not recorded")}–${escapeHTML(item.endTime || "End time not recorded")} · ${escapeHTML(item.location)} · ${escapeHTML(scenarioName(item.scenarioId))}<br>${escapeHTML(item.attendance)} attended${item.targetPopulation ? ` of ${escapeHTML(item.targetPopulation)} target (${attendanceRate}%)` : ""} · ${escapeHTML(item.summary)}</p><div class="report-headcount"><span><strong>${escapeHTML(item.safeCount ?? 0)}</strong> safe</span><span><strong>${escapeHTML(item.missingCount ?? 0)}</strong> missing</span><span><strong>${escapeHTML(item.injuredCount ?? 0)}</strong> injured</span></div>${item.bottlenecks ? `<p><strong>Bottlenecks:</strong> ${escapeHTML(item.bottlenecks)}</p>` : ""}${item.aarNotes ? `<p><strong>After-action review:</strong> ${escapeHTML(item.aarNotes)}</p>` : ""}${item.incidents ? `<p><strong>Incidents:</strong> ${escapeHTML(item.incidents)}</p>` : ""}</div><div class="report-card-actions">${canManageWorkspace() ? `<button class="icon-action" data-action="edit" data-collection="reports" data-id="${item.id}" aria-label="Edit report" title="Edit">✎</button>` : ""}<button class="icon-action" data-action="print-report" data-id="${item.id}" aria-label="Print report" title="Print">▧</button>${canManageWorkspace() ? `<button class="icon-action delete" data-action="delete" data-collection="reports" data-id="${item.id}" aria-label="Delete report" title="Delete">×</button>` : ""}</div></article>`;
     }).join("");
-    content.innerHTML = `${pageHeader("DRILL REPORTING", pageTitles.reports, canManageWorkspace() ? "Document attendance, outcomes, incidents, and lessons learned; print or export your records." : "Review drill outcomes and lessons learned; print or export reports.", `<button class="button button-secondary" data-action="export-reports">↓ Export CSV</button>${canManageWorkspace() ? `<button class="button button-primary" data-create="reports">＋ New report</button>` : ""}`)}
+    content.innerHTML = `${pageHeader("DRILL REPORTING", pageTitles.reports, canManageWorkspace() ? "Document attendance, outcomes, incidents, and lessons learned; print or export your records." : "Review drill outcomes and lessons learned; print or export reports.", `<button class="button button-secondary" data-action="generate-ai-report-summary">Generate AI draft summary</button><button class="button button-secondary" data-action="export-reports">↓ Export CSV</button>${canManageWorkspace() ? `<button class="button button-primary" data-create="reports">＋ New report</button>` : ""}`)}
       <div class="callout"><span>ⓘ</span><span>Reports help identify what worked and what needs improvement. Record incidents factually, protect personal information, and share reports only with authorized people.</span></div>
+      ${canManageWorkspace() ? `<section class="panel ai-report-summary"><div class="panel-header"><div><p class="eyebrow">GEMINI · HUMAN REVIEW REQUIRED</p><h2>AI after-action draft</h2></div></div><p data-ai-report-summary-text aria-live="polite">Generate a concise draft from aggregate data. No resident names or contact details are sent.</p></section>` : ""}
       <section class="panel">${cards || `<div class="empty-state"><strong>No drill reports yet</strong>Record your first exercise outcome to build an after-action history.</div>`}</section>
       ${canManageWorkspace() ? `<section class="panel staff-activity-log"><div class="panel-header"><div><p class="eyebrow">RESIDENT SAFETY CHECK-INS</p><h2>Latest household status reports</h2></div><span class="badge badge-blue">${data.residentCheckins.length} check-ins</span></div>${data.residentCheckins.slice().sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).map(checkin => {
         const household = data.residentHouseholds.find(item => item.userId === checkin.userId);
@@ -2692,6 +3036,204 @@
       }).join("") || `<div class="empty-state"><strong>No resident status reports</strong>Resident check-ins will appear here when submitted.</div>`}<p class="panel-note">These check-ins are not emergency-dispatch alerts. Follow up through authorized municipal channels.</p></section>${renderStaffActivityLog(["Field incident", "Headcount & AAR"], "Staff field reports & AAR submissions")}` : ""}`;
   }
   function uniqueValues(items, key) { return [...new Set(items.map(item => item[key]).filter(Boolean))].sort(); }
+  async function renderAnnouncements() {
+    if (!canManageWorkspace()) {
+      currentPage = "dashboard";
+      render();
+      return;
+    }
+    if (workspaceOffline || !navigator.onLine) {
+      content.innerHTML = `${pageHeader("ADMIN · BROADCAST", pageTitles.announcements, "Publish role-targeted in-app notices to the One Cainta workspace.")}<div class="panel empty-state"><strong>Connect to manage announcements</strong>Broadcasts require an online Admin session.</div>`;
+      return;
+    }
+    const { data: announcements, error } = await supabaseClient.from("workspace_announcements")
+      .select("id,title,message,target_roles,published,expires_at,created_at,updated_at")
+      .order("created_at", { ascending: false }).limit(200);
+    if (error) {
+      console.error("Unable to load Admin announcements:", error);
+      content.innerHTML = `${pageHeader("ADMIN · BROADCAST", pageTitles.announcements, "Publish role-targeted in-app notices to the One Cainta workspace.")}<div class="panel empty-state"><strong>Announcements are unavailable</strong>${escapeHTML(error.message)}<p>Apply the announcements and emergency-resources migration before using this module.</p></div>`;
+      return;
+    }
+    adminAnnouncements = announcements || [];
+    const rows = adminAnnouncements.map(item => `<article class="admin-announcement-row">
+      <div><div class="admin-announcement-heading"><h3>${escapeHTML(item.title)}</h3>${badge(item.published ? "Published" : "Draft")}</div><p>${escapeHTML(item.message)}</p><small>Audience: ${escapeHTML(item.target_roles.map(role => roleLabel(role)).join(", "))} · ${item.expires_at ? `Expires ${formatDate(item.expires_at.slice(0, 10))}` : "No expiry"}</small></div>
+      <div class="admin-announcement-actions"><button class="button button-secondary" type="button" data-action="edit-announcement" data-id="${escapeHTML(item.id)}">Edit</button><button class="button button-danger" type="button" data-action="delete-announcement" data-id="${escapeHTML(item.id)}">Delete</button></div>
+    </article>`).join("");
+    content.innerHTML = `${pageHeader("ADMIN · BROADCAST", pageTitles.announcements, "Publish role-targeted in-app notices to Residents, Staff, or all workspace accounts.")}
+      <div class="callout"><span>ⓘ</span><span>Published announcements create in-app notifications for the selected roles. This page does not send email or SMS. Keep advisories factual and verify emergency instructions before publishing.</span></div>
+      <section class="panel"><div class="panel-header"><div><p class="eyebrow">ADMIN ONLY</p><h2 data-announcement-form-title>Create announcement</h2></div></div>
+        <form class="admin-announcement-form" data-announcement-form>
+          <input type="hidden" name="id">
+          <label>Title<input class="form-control" name="title" maxlength="140" required></label>
+          <label>Message<textarea class="form-control" name="message" maxlength="3000" rows="5" required></textarea></label>
+          <fieldset><legend>Target roles</legend><label><input type="checkbox" name="targetRoles" value="user"> Residents</label><label><input type="checkbox" name="targetRoles" value="staff"> Staff / Instructors</label><label><input type="checkbox" name="targetRoles" value="admin"> Admins</label></fieldset>
+          <label>Optional expiry<input class="form-control" name="expiresAt" type="datetime-local"></label>
+          <label class="inline-checkbox"><input type="checkbox" name="published"> Publish immediately</label>
+          <div class="form-actions"><button class="button button-primary" type="submit">Save announcement</button><button class="button button-secondary" type="reset">Clear form</button></div>
+        </form>
+      </section>
+      <section class="panel admin-announcement-list"><div class="panel-header"><h2>Announcements</h2><span class="badge badge-blue">${adminAnnouncements.length} records</span></div>${rows || `<div class="empty-state"><strong>No announcements yet</strong>Create a role-targeted in-app notice above.</div>`}</section>`;
+    content.querySelector("[data-announcement-form]")?.addEventListener("reset", () => {
+      content.querySelector("[data-announcement-form-title]").textContent = "Create announcement";
+    });
+  }
+  function editAnnouncement(id) {
+    const item = adminAnnouncements.find(announcement => announcement.id === id);
+    const form = content.querySelector("[data-announcement-form]");
+    if (!item || !form) return;
+    form.elements.namedItem("id").value = item.id;
+    form.elements.namedItem("title").value = item.title;
+    form.elements.namedItem("message").value = item.message;
+    form.elements.namedItem("expiresAt").value = item.expires_at
+      ? new Date(new Date(item.expires_at).getTime() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+      : "";
+    form.elements.namedItem("published").checked = item.published;
+    form.querySelectorAll("input[name='targetRoles']").forEach(input => {
+      input.checked = item.target_roles.includes(input.value);
+    });
+    content.querySelector("[data-announcement-form-title]").textContent = "Edit announcement";
+    form.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  async function saveAnnouncement(form) {
+    const formData = new FormData(form);
+    const roles = formData.getAll("targetRoles").filter(role => ["user", "staff", "admin"].includes(String(role)));
+    if (!roles.length) {
+      showToast("Select at least one target role.", true);
+      return;
+    }
+    const expiresLocal = String(formData.get("expiresAt") || "");
+    const expiresAt = expiresLocal ? new Date(expiresLocal).toISOString() : null;
+    const id = String(formData.get("id") || "");
+    const values = {
+      title: String(formData.get("title") || "").trim(),
+      message: String(formData.get("message") || "").trim(),
+      target_roles: roles,
+      published: formData.get("published") === "on",
+      expires_at: expiresAt,
+      updated_at: new Date().toISOString()
+    };
+    const query = id
+      ? supabaseClient.from("workspace_announcements").update(values).eq("id", id)
+      : supabaseClient.from("workspace_announcements").insert({ ...values, created_by: currentProfile.id });
+    const { error } = await query;
+    if (error) {
+      console.error("Unable to save Admin announcement:", error);
+      showToast(`Announcement was not saved: ${error.message}`, true);
+      return;
+    }
+    showToast(values.published ? "Announcement published to the selected in-app audiences." : "Announcement saved as a draft.");
+    await renderAnnouncements();
+  }
+  async function deleteAnnouncement(id) {
+    if (!canManageWorkspace() || !window.confirm("Delete this announcement? This cannot be undone.")) return;
+    const { error } = await supabaseClient.from("workspace_announcements").delete().eq("id", id);
+    if (error) {
+      console.error("Unable to delete Admin announcement:", error);
+      showToast(`Announcement was not deleted: ${error.message}`, true);
+      return;
+    }
+    showToast("Announcement deleted.");
+    await renderAnnouncements();
+  }
+  async function renderSystemSettings() {
+    if (!canManageWorkspace()) {
+      currentPage = "dashboard";
+      render();
+      return;
+    }
+    if (workspaceOffline || !navigator.onLine) {
+      content.innerHTML = `${pageHeader("ADMIN · SYSTEM ADMINISTRATION", pageTitles["system-settings"], "Configure verified community emergency information and review platform controls.")}<div class="panel empty-state"><strong>Connect to manage system settings</strong>Emergency resources require an online Admin session.</div>`;
+      return;
+    }
+    const { data: resources, error } = await supabaseClient.from("community_emergency_resources")
+      .select("id,resource_type,title,barangay,address,phone,details,source_url,is_verified,verified_at,updated_at")
+      .order("resource_type").order("title");
+    if (error) {
+      console.error("Unable to load emergency resources:", error);
+      content.innerHTML = `${pageHeader("ADMIN · SYSTEM ADMINISTRATION", pageTitles["system-settings"], "Configure verified community emergency information and review platform controls.")}<div class="panel empty-state"><strong>Emergency directory is unavailable</strong>${escapeHTML(error.message)}<p>Apply the announcements and emergency-resources migration before using this module.</p></div>`;
+      return;
+    }
+    emergencyResources = resources || [];
+    const rows = emergencyResources.map(resource => `<article class="admin-resource-row">
+      <div><div class="admin-announcement-heading"><h3>${escapeHTML(resource.title)}</h3>${badge(resource.is_verified ? "Verified" : "Unverified")}</div><p>${escapeHTML(resource.resource_type === "hotline" ? "Hotline" : "Evacuation center")} · ${escapeHTML(resource.barangay || "Barangay not set")}</p>${resource.address ? `<p>${escapeHTML(resource.address)}</p>` : ""}${resource.phone ? `<p>Contact: ${escapeHTML(resource.phone)}</p>` : ""}${resource.details ? `<p>${escapeHTML(resource.details)}</p>` : ""}<a href="${escapeHTML(resource.source_url)}" target="_blank" rel="noopener noreferrer">Open verification source ↗</a></div>
+      <div class="admin-announcement-actions"><button class="button button-secondary" type="button" data-action="edit-emergency-resource" data-id="${escapeHTML(resource.id)}">Edit</button><button class="button button-danger" type="button" data-action="delete-emergency-resource" data-id="${escapeHTML(resource.id)}">Delete</button></div>
+    </article>`).join("");
+    content.innerHTML = `${pageHeader("ADMIN · SYSTEM ADMINISTRATION", pageTitles["system-settings"], "Manage verified public emergency information and understand which controls are owned by Supabase.")}
+      <div class="callout"><span>ⓘ</span><span>Only records marked Verified are visible to Residents and Staff or supplied as local facts to KABALIKAT AI. Verify every location, route, phone number, and source with an authorized municipal official before marking it verified.</span></div>
+      <section class="panel"><div class="panel-header"><div><p class="eyebrow">PUBLIC SAFETY DIRECTORY</p><h2 data-emergency-resource-form-title>Add emergency resource</h2></div></div>
+        <form class="admin-resource-form" data-emergency-resource-form>
+          <input type="hidden" name="id">
+          <label>Resource type<select class="form-control" name="resourceType" required><option value="evacuation_center">Evacuation center</option><option value="hotline">Emergency hotline</option></select></label>
+          <label>Name / service<input class="form-control" name="title" maxlength="140" required></label>
+          <label>Barangay<input class="form-control" name="barangay" maxlength="100"></label>
+          <label>Address<input class="form-control" name="address" maxlength="300"></label>
+          <label>Phone number<input class="form-control" name="phone" maxlength="50"></label>
+          <label>Details / hours<textarea class="form-control" name="details" maxlength="1000" rows="3"></textarea></label>
+          <label>Official HTTPS verification source<input class="form-control" name="sourceUrl" type="url" pattern="https://.*" maxlength="1000" required placeholder="https://..."></label>
+          <label class="inline-checkbox"><input type="checkbox" name="verified"> Mark verified (only after official confirmation)</label>
+          <div class="form-actions"><button class="button button-primary" type="submit">Save resource</button><button class="button button-secondary" type="reset">Clear form</button></div>
+        </form>
+      </section>
+      <section class="panel admin-resource-list"><div class="panel-header"><h2>Emergency directory</h2><span class="badge badge-blue">${emergencyResources.length} records</span></div>${rows || `<div class="empty-state"><strong>No emergency resources configured</strong>Local hotline and evacuation guidance stays disabled until an Admin adds and verifies official information.</div>`}</section>
+      <section class="panel"><div class="panel-header"><h2>Platform security controls</h2><span class="badge badge-amber">Supabase managed</span></div><p>Password rules, account sign-in methods, and authentication/session controls are enforced by Supabase Auth and its database policies. This app does not expose a control to change OTP expiry or provider security from the browser. Review those settings in the Supabase Dashboard; do not treat display-only account status as a sign-in block.</p><p class="panel-note">Branding and language defaults are currently shipped with the application and are not dynamically editable from this page.</p></section>`;
+    content.querySelector("[data-emergency-resource-form]")?.addEventListener("reset", () => {
+      content.querySelector("[data-emergency-resource-form-title]").textContent = "Add emergency resource";
+    });
+  }
+  function editEmergencyResource(id) {
+    const resource = emergencyResources.find(item => item.id === id);
+    const form = content.querySelector("[data-emergency-resource-form]");
+    if (!resource || !form) return;
+    form.elements.namedItem("id").value = resource.id;
+    form.elements.namedItem("resourceType").value = resource.resource_type;
+    form.elements.namedItem("title").value = resource.title;
+    form.elements.namedItem("barangay").value = resource.barangay || "";
+    form.elements.namedItem("address").value = resource.address || "";
+    form.elements.namedItem("phone").value = resource.phone || "";
+    form.elements.namedItem("details").value = resource.details || "";
+    form.elements.namedItem("sourceUrl").value = resource.source_url;
+    form.elements.namedItem("verified").checked = resource.is_verified;
+    content.querySelector("[data-emergency-resource-form-title]").textContent = "Edit emergency resource";
+    form.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  async function saveEmergencyResource(form) {
+    const formData = new FormData(form);
+    const id = String(formData.get("id") || "");
+    const values = {
+      resource_type: formData.get("resourceType"),
+      title: String(formData.get("title") || "").trim(),
+      barangay: String(formData.get("barangay") || "").trim() || null,
+      address: String(formData.get("address") || "").trim() || null,
+      phone: String(formData.get("phone") || "").trim() || null,
+      details: String(formData.get("details") || "").trim() || null,
+      source_url: String(formData.get("sourceUrl") || "").trim(),
+      is_verified: formData.get("verified") === "on",
+      verified_by: formData.get("verified") === "on" ? currentProfile.id : null,
+      updated_at: new Date().toISOString()
+    };
+    const query = id
+      ? supabaseClient.from("community_emergency_resources").update(values).eq("id", id)
+      : supabaseClient.from("community_emergency_resources").insert(values);
+    const { error } = await query;
+    if (error) {
+      console.error("Unable to save emergency resource:", error);
+      showToast(`Emergency resource was not saved: ${error.message}`, true);
+      return;
+    }
+    showToast(values.is_verified ? "Verified emergency resource saved." : "Emergency resource saved as unverified.");
+    await renderSystemSettings();
+  }
+  async function deleteEmergencyResource(id) {
+    if (!canManageWorkspace() || !window.confirm("Delete this emergency resource? This cannot be undone.")) return;
+    const { error } = await supabaseClient.from("community_emergency_resources").delete().eq("id", id);
+    if (error) {
+      console.error("Unable to delete emergency resource:", error);
+      showToast(`Emergency resource was not deleted: ${error.message}`, true);
+      return;
+    }
+    showToast("Emergency resource deleted.");
+    await renderSystemSettings();
+  }
   async function renderUsers() {
     if (accountActivityTimer !== null) window.clearInterval(accountActivityTimer);
     accountActivityTimer = null;
@@ -2926,6 +3468,8 @@
     if (currentPage === "participants") renderParticipants();
     if (currentPage === "evaluations") renderEvaluations();
     if (currentPage === "reports") renderReports();
+    if (currentPage === "announcements") renderAnnouncements();
+    if (currentPage === "system-settings") renderSystemSettings();
     if (currentPage === "users") renderUsers();
     if (currentPage === "dashboard" && currentProfile?.role === "admin" && !workspaceOffline && navigator.onLine) loadAdminDashboard();
     content.classList.remove("is-entering");
@@ -2962,10 +3506,13 @@
         { key: "affectedZone", label: "Affected zone / purok", max: 100 },
         { key: "occurrenceTime", label: "Time of occurrence", type: "select", options: ["Day", "Night"] },
         { key: "duration", label: "Duration (minutes)", type: "number", required: true, min: 1, max: 1440 },
+        { key: "decisionWindowSeconds", label: "Decision timer (seconds)", type: "number", required: true, min: 5, max: 300 },
         { key: "objectives", label: "Learning objectives", type: "textarea", full: true, required: true, max: 1000 },
-        { key: "steps", label: "Scenario steps and safety notes", type: "textarea", full: true, required: true, max: 2000 },
+        { key: "steps", label: "Pre-simulation demo guide and safety notes", type: "textarea", full: true, required: true, max: 2000 },
+        { key: "proceduralSteps", label: "Scored procedure steps (one expected action per line)", type: "textarea", full: true, max: 1500 },
         { key: "decisionQuestion", label: "Decision-making question", type: "textarea", full: true, max: 500 },
         { key: "decisionOptions", label: "Decision options (one per line)", type: "textarea", full: true, max: 1000 },
+        { key: "decisionConsequences", label: "Consequences (one per option, same order)", type: "textarea", full: true, max: 1500 },
         { key: "correctDecision", label: "Correct decision (must match one option)", type: "textarea", full: true, max: 250 },
         { key: "decisionFeedback", label: "Decision feedback / explanation", type: "textarea", full: true, max: 1000 }
       ]
@@ -3011,8 +3558,8 @@
       title: "Instructor evaluation", prefix: "tf",
       fields: [
         { key: "programId", label: "Completed training session", type: "feedbackProgram", required: true },
-        { key: "rating", label: "Instructor / session rating", type: "rating", required: true },
-        { key: "comment", label: "Comments or suggestions", type: "textarea", full: true, required: true, max: 1000 }
+        { key: "rating", label: "Overall training session rating", type: "rating", required: true },
+        { key: "comment", label: "Feedback on material clarity, scenario realism, interface usability, or suggestions", type: "textarea", full: true, required: true, max: 1000 }
       ]
     },
     evaluationSettings: {
@@ -3031,7 +3578,8 @@
         { key: "materialType", label: "Material type", type: "select", options: ["Reading guide", "Slide presentation", "Video", "Hazard map", "Family preparedness guide", "Other"], required: true },
         { key: "disasterType", label: "Disaster type", type: "select", options: ["Earthquake", "Fire", "Flood", "Typhoon", "General preparedness", "Other"], required: true },
         { key: "audience", label: "Audience", type: "select", options: ["All residents", "Children", "Older adults", "PWD and caregivers", "Municipal responders", "Other"], required: true },
-        { key: "url", label: "HTTPS material or video URL", type: "url", full: true, required: true, max: 1000 },
+        { key: "prerequisiteLessons", label: "Required safety guides (select all that apply)", type: "multiselect", options: [["earthquake", "Earthquake basics"], ["fire", "Fire safety"], ["flood-typhoon", "Flood and typhoon safety"]] },
+        { key: "url", label: "Optional external HTTPS material URL", type: "url", full: true, max: 1000 },
         { key: "description", label: "Description / learning guidance", type: "textarea", full: true, max: 500 },
         { key: "published", label: "Publishing status", type: "select", options: ["Draft", "Published"], required: true }
       ]
@@ -3101,7 +3649,7 @@
     if (field.type === "scenario") return data.scenarios.map(item => [item.id, item.title]);
     if (field.type === "participant") return data.participants.map(item => [item.id, item.name]);
     if (field.type === "instructor") return staffProfiles.map(profile => [profile.id, profile.full_name || profile.email]);
-    return field.options.map(value => [value, value]);
+    return field.options.map(option => Array.isArray(option) ? option : [option, option]);
   }
   function fieldHTML(field, value) {
     const id = `field-${field.key}`;
@@ -3137,7 +3685,7 @@
       const type = field.type === "score" ? "number" : field.type || "text";
       const min = field.min !== undefined ? ` min="${field.min}"` : "";
       const max = ["number", "date", "time", "score"].includes(field.type) && field.max !== undefined ? ` max="${field.max}"` : "";
-      const settingsDefaults = { targetResponseSeconds: 120, passingScore: 80, certificateTitle: "Certificate of Completion", achievementBadge: "Preparedness Ready" };
+      const settingsDefaults = { targetResponseSeconds: 120, passingScore: 80, decisionWindowSeconds: 30, certificateTitle: "Certificate of Completion", achievementBadge: "Preparedness Ready" };
       const defaultValue = value || (type === "date" ? todayDate() : settingsDefaults[field.key] || "");
       control = `<input ${common} type="${type}"${min}${max}${field.type === "number" ? ' step="1"' : ""} value="${escapeHTML(defaultValue)}" placeholder="${field.type === "number" ? "Enter a number" : ""}">`;
     }
@@ -3218,6 +3766,9 @@
     const fields = sourceFields.filter(field => field.type !== "instructor" || canManageWorkspace());
     const defaults = record || (collection === "staffActivities" ? { operationType } : {});
     document.getElementById("modal-fields").innerHTML = fields.map(field => fieldHTML(field, defaults[field.key])).join("");
+    if (collection === "materials") {
+      document.getElementById("modal-fields").insertAdjacentHTML("beforeend", `<div class="form-field full"><label for="field-materialFile">Upload document, image, or video</label><input id="field-materialFile" name="materialFile" class="form-control" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.mp4,.webm,application/pdf,image/png,image/jpeg,image/webp,video/mp4,video/webm"><span class="form-help">${record?.storagePath ? "An uploaded file is already attached. Choose a replacement or leave this blank to keep it." : "Choose one PDF, image, or short video up to 30 MB. You can also use an external HTTPS link above."} Uploaded files are private and available only to signed-in workspace users when published.</span></div>`);
+    }
     if (collection === "staffActivities" && record && canManageAssignedPrograms()) {
       ["programId", "operationType"].forEach(key => {
         const fixedAssignment = form.elements.namedItem(key);
@@ -3372,6 +3923,15 @@
         decisionField.setCustomValidity("");
         return null;
       }
+      const consequences = String(record.decisionConsequences || "").split(/\r?\n/).map(line => line.trim());
+      const hasConsequences = consequences.some(Boolean);
+      if (hasConsequences && (consequences.length !== options.length || consequences.some(line => !line))) {
+        const consequenceField = form.elements.namedItem("decisionConsequences");
+        consequenceField.setCustomValidity("Provide exactly one consequence line for each decision option, in the same order.");
+        consequenceField.reportValidity();
+        consequenceField.setCustomValidity("");
+        return null;
+      }
     }
     if (collection === "staffActivities") {
       for (const key of ["scenarioId", "participantId"]) {
@@ -3499,10 +4059,20 @@
     }
     try {
       await saveData(previousData);
+      let fileCleanupError = "";
+      if (collection === "materials" && record.storagePath && supabaseClient && !workspaceOffline && navigator.onLine) {
+        const { error } = await supabaseClient.storage.from("training-materials").remove([record.storagePath]);
+        if (error) {
+          fileCleanupError = error.message;
+          console.error("Material record deleted, but its uploaded file could not be removed:", error);
+        }
+      }
       render();
-      showToast(workspaceOffline || !navigator.onLine
-        ? "Record deleted on this device. It will sync when the internet returns."
-        : "Record deleted.");
+      showToast(fileCleanupError
+        ? `Material record deleted, but its uploaded file needs cleanup: ${fileCleanupError}`
+        : workspaceOffline || !navigator.onLine
+          ? "Record deleted on this device. It will sync when the internet returns."
+          : "Record deleted.", Boolean(fileCleanupError));
       closeDeleteConfirmation(false);
       return true;
     } catch (error) {
@@ -3672,6 +4242,51 @@
       showToast(`Camera could not start: ${error.message}`, true);
     }
   }
+  async function generateAIDrillSummary(button) {
+    if (!canManageWorkspace() && !canManageAssignedPrograms()) {
+      showToast("Only authorized Staff and Admin accounts can generate drill summaries.", true);
+      return;
+    }
+    const output = content.querySelector("[data-ai-report-summary-text]");
+    if (!output) return;
+    const reportCount = canManageAssignedPrograms() ? staffFieldReports().length : data.reports.length;
+    const assessmentCount = data.aiAssessments.length + data.evaluations.length;
+    const uniqueResidents = new Set([
+      ...data.aiAssessments.map(item => item.resident_id),
+      ...data.evaluations.map(item => item.participantId)
+    ].filter(Boolean));
+    const hazards = [...new Set([
+      ...data.programs.map(program => program.disasterType || "General preparedness"),
+      ...data.aiAssessments.map(item => item.hazard)
+    ])].slice(0, 10);
+    const gaps = [...new Set(data.aiAssessments.flatMap(item =>
+      Array.isArray(item.knowledge_gaps) ? item.knowledge_gaps : []
+    ))].slice(0, 10);
+    const summary = {
+      reportCount,
+      evaluationCount: assessmentCount,
+      residentCount: uniqueResidents.size,
+      hazards,
+      gaps
+    };
+    button.disabled = true;
+    output.textContent = "Generating an aggregate-only draft. Please wait…";
+    try {
+      const { data: result, error } = await supabaseClient.functions.invoke("kabalikat-ai", {
+        body: { action: "report-summary", summary }
+      });
+      if (error || result?.error || !result?.summary) {
+        throw new Error(error?.message || result?.error || "No summary was returned.");
+      }
+      output.textContent = `${result.summary} Draft generated by AI; authorized staff must review and verify it before official use.`;
+    } catch (error) {
+      console.error("Unable to generate KABALIKAT report summary:", error);
+      output.textContent = `AI summary unavailable: ${error.message}`;
+      showToast(`AI summary could not be generated: ${error.message}`, true);
+    } finally {
+      button.disabled = false;
+    }
+  }
   function exportReports() {
     const header = [
       "Report title", "Date", "Start time", "End time", "Location", "Scenario",
@@ -3695,6 +4310,70 @@
     link.click();
     URL.revokeObjectURL(url);
     showToast("Drill reports exported as CSV.");
+  }
+  function exportStaffFieldReports() {
+    if (!canManageAssignedPrograms()) {
+      showToast("Only assigned Staff accounts can export field reports.", true);
+      return;
+    }
+    const reports = staffFieldReports();
+    if (!reports.length) {
+      showToast("There are no assigned field reports to export.", true);
+      return;
+    }
+    const header = [
+      "Activity", "Date", "Program", "Scenario", "Status", "Zone", "Incident location",
+      "Target population", "Attendance", "Confirmed safe", "Missing", "Injured",
+      "Field details", "After-action review"
+    ];
+    const csvCell = value => {
+      const text = String(value ?? "");
+      const safe = /^[\t\r ]*[=+\-@]/.test(text) ? `'${text}` : text;
+      return `"${safe.replace(/"/g, '""')}"`;
+    };
+    const lines = [header, ...reports.map(item => [
+      item.operationType,
+      String(item.createdAt || "").slice(0, 10),
+      byId("programs", item.programId)?.title || "Assigned session",
+      scenarioName(item.scenarioId),
+      item.status,
+      item.zone,
+      item.incidentLocation,
+      item.targetPopulation,
+      item.attendance,
+      item.safeCount,
+      item.missingCount,
+      item.injuredCount,
+      item.details,
+      item.aarNotes
+    ])].map(row => row.map(csvCell).join(",")).join("\r\n");
+    const blob = new Blob(["\ufeff", lines], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `one-cainta-assigned-field-reports-${todayDate()}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+    showToast("Assigned field reports exported as CSV.");
+  }
+  function printStaffFieldReports() {
+    if (!canManageAssignedPrograms()) {
+      showToast("Only assigned Staff accounts can print field reports.", true);
+      return;
+    }
+    const reports = staffFieldReports();
+    if (!reports.length) {
+      showToast("There are no assigned field reports to print.", true);
+      return;
+    }
+    const popup = window.open("", "_blank", "width=850,height=700");
+    if (!popup) {
+      showToast("Allow pop-ups to print or save field reports.", true);
+      return;
+    }
+    const sections = reports.map(item => `<article><h2>${escapeHTML(item.operationType)}</h2><p class="meta">${escapeHTML(byId("programs", item.programId)?.title || "Assigned session")} · ${escapeHTML(scenarioName(item.scenarioId))} · ${formatDate(String(item.createdAt || "").slice(0, 10))}</p><p><strong>Status:</strong> ${escapeHTML(item.status || "Not recorded")} · <strong>Zone:</strong> ${escapeHTML(item.zone || "Not recorded")}</p>${item.incidentLocation ? `<p><strong>Incident location:</strong> ${escapeHTML(item.incidentLocation)}</p>` : ""}${item.operationType === "Headcount & AAR" ? `<p><strong>Headcount:</strong> ${escapeHTML(item.attendance ?? "—")} present of ${escapeHTML(item.targetPopulation ?? "—")} · ${escapeHTML(item.safeCount ?? 0)} safe · ${escapeHTML(item.missingCount ?? 0)} missing · ${escapeHTML(item.injuredCount ?? 0)} injured</p>` : ""}<h3>Field details</h3><div class="box">${escapeHTML(item.details || "None recorded.")}</div><h3>After-action review</h3><div class="box">${escapeHTML(item.aarNotes || "None recorded.")}</div></article>`).join("");
+    popup.document.write(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Assigned field reports</title><style>body{font:14px Arial,sans-serif;max-width:780px;margin:40px auto;color:#263746;line-height:1.55}h1{color:#102a43}h2{margin-top:30px;color:#176b75}h3{margin:16px 0 6px;font-size:14px}.meta{color:#627585}.box{padding:12px;border:1px solid #dce5e9;border-radius:6px;white-space:pre-wrap}article{break-inside:avoid;border-bottom:1px solid #dce5e9;padding-bottom:20px;margin-bottom:20px}.notice{padding:10px;background:#fff5dd;border:1px solid #f0d7a0}@media print{body{margin:20px auto}}</style></head><body><p>MUNICIPALITY OF CAINTA, RIZAL · STAFF FIELD RECORDS</p><h1>Assigned field reports &amp; after-action notes</h1><p class="notice">Draft staff-submitted records. Review and approve through authorized municipal channels before official distribution.</p>${sections}<script>window.onload=()=>window.print()<\/script></body></html>`);
+    popup.document.close();
   }
   function printReport(id) {
     const report = byId("reports", id);
@@ -4150,29 +4829,76 @@
     }
     const previousData = clone(data);
     const wasEditing = Boolean(editingId);
-    if (wasEditing) {
-      const index = data[collection].findIndex(item => item.id === editingId);
-      if (index >= 0) data[collection][index] = { ...data[collection][index], ...record };
-    } else {
-      record.id = uid(schemas[collection].prefix);
-      if (collection === "staffActivities") {
-        record.instructorId = currentProfile.id;
-        record.createdAt = new Date().toISOString();
-        if (record.operationType === "Walk-in registration") {
-          record.walkInParticipantId = uid("u");
+    const materialFile = collection === "materials" ? form.elements.namedItem("materialFile")?.files?.[0] : null;
+    if (collection === "materials" && !record.url && !materialFile && !existing?.storagePath) {
+      const urlControl = form.elements.namedItem("url");
+      urlControl.setCustomValidity("Add an HTTPS link or upload a file.");
+      urlControl.reportValidity();
+      urlControl.setCustomValidity("");
+      return;
+    }
+    if (materialFile) {
+      const allowedTypes = ["application/pdf", "image/png", "image/jpeg", "image/webp", "video/mp4", "video/webm"];
+      if (!allowedTypes.includes(materialFile.type) || materialFile.size > 30 * 1024 * 1024) {
+        showToast("Upload a PDF, PNG/JPEG/WebP image, or MP4/WebM video no larger than 30 MB.", true);
+        return;
+      }
+      if (workspaceOffline || !navigator.onLine || !supabaseClient) {
+        showToast("File uploads require an online connection to the workspace.", true);
+        return;
+      }
+    }
+    if (wasEditing) record.id = editingId;
+    else record.id = uid(schemas[collection].prefix);
+    let uploadedStoragePath = null;
+    let replacedFileCleanupFailed = false;
+    const oldStoragePath = existing?.storagePath || null;
+    try {
+      if (materialFile) {
+        const extension = materialFile.name.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 8) || "bin";
+        const storagePath = `${record.id}/${uid("asset")}.${extension}`;
+        const { error: uploadError } = await supabaseClient.storage
+          .from("training-materials")
+          .upload(storagePath, materialFile, { cacheControl: "3600", contentType: materialFile.type, upsert: false });
+        if (uploadError) throw new Error(`The material file could not be uploaded: ${uploadError.message}`);
+        uploadedStoragePath = storagePath;
+        record.storagePath = storagePath;
+      }
+      if (wasEditing) {
+        const index = data[collection].findIndex(item => item.id === editingId);
+        if (index >= 0) data[collection][index] = { ...data[collection][index], ...record };
+      } else {
+        if (collection === "staffActivities") {
+          record.instructorId = currentProfile.id;
+          record.createdAt = new Date().toISOString();
+          if (record.operationType === "Walk-in registration") {
+            record.walkInParticipantId = uid("u");
+          }
+        }
+        data[collection].push(record);
+      }
+      await saveData(previousData);
+      if (uploadedStoragePath && oldStoragePath) {
+        const { error: cleanupError } = await supabaseClient.storage.from("training-materials").remove([oldStoragePath]);
+        if (cleanupError) {
+          replacedFileCleanupFailed = true;
+          console.error("New material saved, but the replaced file could not be removed:", cleanupError);
+          showToast(`Material saved, but the previous file needs cleanup: ${cleanupError.message}`, true);
         }
       }
-      data[collection].push(record);
-    }
-    try {
-      await saveData(previousData);
       closeModal();
       render();
-      showToast(workspaceOffline || !navigator.onLine
-        ? "Saved on this device. This change will sync when the internet returns."
-        : wasEditing ? "Changes saved successfully." : "Record added successfully.");
+      if (!replacedFileCleanupFailed) {
+        showToast(workspaceOffline || !navigator.onLine
+          ? "Saved on this device. This change will sync when the internet returns."
+          : wasEditing ? "Changes saved successfully." : "Record added successfully.");
+      }
     } catch (error) {
       console.error("Unable to save record:", error);
+      if (uploadedStoragePath) {
+        const { error: cleanupError } = await supabaseClient.storage.from("training-materials").remove([uploadedStoragePath]);
+        if (cleanupError) console.error("Unable to remove the uploaded file after the record save failed:", cleanupError);
+      }
       data = previousData;
       render();
       showToast(`Save failed: ${error.message}`, true);
@@ -4266,10 +4992,23 @@
     }
     if (button.dataset.action === "delete") deleteRecord(button.dataset.collection, button.dataset.id);
     if (button.dataset.action === "enroll") void enrollInProgram(button.dataset.programId);
+    if (button.dataset.action === "record-procedure-step") {
+      const decision = button.closest(".simulation-decision");
+      const stepIndex = Number(button.dataset.stepIndex);
+      if (!decision || !Number.isInteger(stepIndex) || stepIndex < 0 || button.disabled) return;
+      const sequence = String(decision.dataset.procedureSequence || "").split(",").filter(Boolean);
+      if (sequence.includes(String(stepIndex))) return;
+      sequence.push(String(stepIndex));
+      decision.dataset.procedureSequence = sequence.join(",");
+      button.disabled = true;
+      button.classList.add("is-selected");
+    }
     if (button.dataset.action === "answer-scenario") {
       const scenario = data.scenarios.find(item => item.id === button.dataset.scenarioId);
       const options = String(scenario?.decisionOptions || "").split(/\r?\n/).map(option => option.trim()).filter(Boolean);
-      const selectedOption = options[Number(button.dataset.optionIndex)];
+      const optionIndex = Number(button.dataset.optionIndex);
+      const selectedOption = options[optionIndex];
+      const consequences = String(scenario?.decisionConsequences || "").split(/\r?\n/).map(consequence => consequence.trim());
       const decision = button.closest(".simulation-decision");
       const feedback = decision?.querySelector("[data-scenario-feedback]");
       if (!scenario || !selectedOption || !scenario.correctDecision || !feedback) {
@@ -4277,6 +5016,7 @@
         return;
       }
       const isCorrect = selectedOption.toLowerCase() === String(scenario.correctDecision).trim().toLowerCase();
+      const consequence = consequences[optionIndex];
       const startedAt = Number(decision?.dataset.simulationStartedAt);
       const responseTime = startedAt ? Math.max(0, Math.round((Date.now() - startedAt) / 1000)) : null;
       if (residentScenarioTimer) {
@@ -4284,9 +5024,10 @@
         residentScenarioTimer = null;
       }
       decision.querySelectorAll("[data-action='answer-scenario']").forEach(option => { option.disabled = true; });
-      feedback.textContent = `${isCorrect ? "Correct decision." : `Not quite. The safest choice is: ${scenario.correctDecision}`} ${scenario.decisionFeedback || ""}${responseTime === null ? "" : ` Practice response time: ${responseTime} seconds.`} Practice results are not saved as official drill scores.`;
+      feedback.textContent = `${isCorrect ? "Correct decision." : `Not quite. The safest choice is: ${scenario.correctDecision}`} ${consequence ? `Simulation consequence: ${consequence}` : ""} ${scenario.decisionFeedback || ""}${responseTime === null ? "" : ` Practice response time: ${responseTime} seconds.`} Submitting this practice attempt for an automated rubric assessment.`;
       feedback.classList.toggle("is-correct", isCorrect);
       feedback.classList.toggle("is-incorrect", !isCorrect);
+      if (responseTime !== null) void saveResidentAIAssessment(scenario, selectedOption, responseTime, decision, feedback);
     }
     if (button.dataset.action === "cancel-enrollment") void cancelUserEnrollment(button.dataset.participantId);
     if (button.dataset.action === "open-notification-center") {
@@ -4312,7 +5053,15 @@
       });
     }
     if (button.dataset.action === "export-reports") exportReports();
+    if (button.dataset.action === "generate-ai-report-summary") void generateAIDrillSummary(button);
+    if (button.dataset.action === "export-staff-field-reports") exportStaffFieldReports();
+    if (button.dataset.action === "print-staff-field-reports") printStaffFieldReports();
     if (button.dataset.action === "print-report") printReport(button.dataset.id);
+    if (button.dataset.action === "open-material") void openTrainingMaterial(button.dataset.path);
+    if (button.dataset.action === "edit-announcement") editAnnouncement(button.dataset.id);
+    if (button.dataset.action === "delete-announcement") void deleteAnnouncement(button.dataset.id);
+    if (button.dataset.action === "edit-emergency-resource") editEmergencyResource(button.dataset.id);
+    if (button.dataset.action === "delete-emergency-resource") void deleteEmergencyResource(button.dataset.id);
     if (button.dataset.action === "show-invite") content.querySelector("#invite-admin-form")?.classList.remove("hidden");
     if (button.dataset.action === "hide-invite") content.querySelector("#invite-admin-form")?.classList.add("hidden");
     if (button.dataset.action === "save-account-role") {
@@ -4398,6 +5147,29 @@
     }
   });
   content.addEventListener("submit", async event => {
+    if (event.target.matches("[data-announcement-form]")) {
+      event.preventDefault();
+      if (!canManageWorkspace()) {
+        showToast("Only an Admin can publish workspace announcements.", true);
+        return;
+      }
+      await saveAnnouncement(event.target);
+      return;
+    }
+    if (event.target.matches("[data-emergency-resource-form]")) {
+      event.preventDefault();
+      if (!canManageWorkspace()) {
+        showToast("Only an Admin can manage emergency resources.", true);
+        return;
+      }
+      await saveEmergencyResource(event.target);
+      return;
+    }
+    if (event.target.matches("[data-kabalikat-chat-form]")) {
+      event.preventDefault();
+      await askKabalikatAssistant(event.target);
+      return;
+    }
     if (event.target.matches("[data-resident-household-form]")) {
       event.preventDefault();
       if (isResident()) await saveResidentHousehold(event.target);

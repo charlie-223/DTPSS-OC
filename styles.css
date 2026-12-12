@@ -1773,3 +1773,497 @@ body:has(#auth-shell:not(.hidden)) #landing-page.hidden {
     padding: 52px 0 16px;
   }
 }
+
+.resident-overview-grid {
+  align-items: stretch;
+}
+
+.resident-readiness-panel,
+.resident-learning-panel {
+  min-width: 0;
+}
+
+.resident-readiness-badge {
+  flex: 0 0 auto;
+  padding: 7px 11px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.resident-readiness-badge.is-ready {
+  border-color: #b5dfc4;
+  color: #17613a;
+  background: #e8f5ed;
+}
+
+.resident-readiness-badge.is-progress {
+  border-color: #f0d7a0;
+  color: #78520b;
+  background: #fff5dd;
+}
+
+.resident-readiness-badge.is-unassessed {
+  border-color: #c9dce7;
+  color: #315b70;
+  background: #edf5f8;
+}
+
+.resident-scorecard-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 16px 0;
+}
+
+.resident-scorecard-grid > div {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #e1e8ec;
+  border-radius: 10px;
+  background: #f6f8f9;
+}
+
+.resident-scorecard-grid span {
+  color: #60717b;
+  font-size: 0.76rem;
+}
+
+.resident-scorecard-grid strong {
+  overflow-wrap: anywhere;
+  font-size: 1rem;
+}
+
+.resident-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.resident-progress-track {
+  height: 10px;
+  overflow: hidden;
+  margin: 14px 0 10px;
+  border-radius: 999px;
+  background: #e7ecef;
+}
+
+.resident-progress-track > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #18866f;
+  transition: width 180ms ease;
+}
+
+.resident-learning-progress-panel {
+  margin-bottom: 20px;
+}
+
+.resident-lesson-prerequisite,
+.resident-learning-panel .panel-note {
+  color: #60717b;
+  font-size: 0.82rem;
+}
+
+.simulation-tutorial {
+  margin: 14px 0;
+  padding: 12px 14px;
+  border: 1px solid #dce5e9;
+  border-radius: 10px;
+  background: #f7f9fa;
+}
+
+.simulation-tutorial summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.simulation-tutorial ol {
+  display: grid;
+  gap: 7px;
+  padding-left: 22px;
+}
+
+.simulation-tutorial p {
+  margin: 10px 0 0;
+}
+
+html[data-theme="dark"] .resident-readiness-badge.is-ready {
+  border-color: #315b49;
+  color: #a8d7b9;
+  background: #1e3b32;
+}
+
+html[data-theme="dark"] .resident-readiness-badge.is-progress {
+  border-color: #5b4b2c;
+  color: #e6ca84;
+  background: #3b3220;
+}
+
+html[data-theme="dark"] .resident-readiness-badge.is-unassessed {
+  border-color: #354d5a;
+  color: #b9d9e8;
+  background: #203540;
+}
+
+html[data-theme="dark"] .resident-scorecard-grid > div,
+html[data-theme="dark"] .simulation-tutorial {
+  border-color: #344852;
+  background: #17242d;
+}
+
+html[data-theme="dark"] .resident-scorecard-grid span,
+html[data-theme="dark"] .resident-lesson-prerequisite,
+html[data-theme="dark"] .resident-learning-panel .panel-note {
+  color: #a6b6c0;
+}
+
+html[data-theme="dark"] .resident-progress-track {
+  background: #293943;
+}
+
+@media (max-width: 760px) {
+  .resident-scorecard-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .resident-quick-actions > .button {
+    flex: 1 1 100%;
+  }
+}
+
+.staff-hazard-analytics,
+.staff-knowledge-gaps,
+.staff-resident-assessments {
+  margin-bottom: 20px;
+}
+
+.staff-hazard-grid,
+.staff-gap-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+}
+
+.staff-hazard-card,
+.staff-gap-card {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid #e1e8ec;
+  border-radius: 10px;
+  background: #f6f8f9;
+}
+
+.staff-hazard-card > div:first-child,
+.staff-gap-card > div:first-child {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.staff-hazard-card > div:first-child span,
+.staff-gap-card > div:first-child span {
+  color: #60717b;
+  font-size: 0.78rem;
+  text-align: right;
+}
+
+.staff-hazard-card p,
+.staff-gap-card p {
+  margin: 8px 0 0;
+  color: #60717b;
+  font-size: 0.84rem;
+}
+
+.staff-resident-assessments .callout {
+  margin-bottom: 16px;
+}
+
+html[data-theme="dark"] .staff-hazard-card,
+html[data-theme="dark"] .staff-gap-card {
+  border-color: #344852;
+  background: #17242d;
+}
+
+html[data-theme="dark"] .staff-hazard-card > div:first-child span,
+html[data-theme="dark"] .staff-gap-card > div:first-child span,
+html[data-theme="dark"] .staff-hazard-card p,
+html[data-theme="dark"] .staff-gap-card p {
+  color: #a6b6c0;
+}
+
+.kabalikat-assistant-panel,
+.admin-ai-analytics,
+.ai-report-summary {
+  margin-bottom: 20px;
+}
+
+.kabalikat-assistant-form {
+  display: grid;
+  gap: 10px;
+  max-width: 760px;
+}
+
+.kabalikat-assistant-form textarea {
+  min-height: 92px;
+  resize: vertical;
+}
+
+.kabalikat-assistant-form .button {
+  justify-self: start;
+}
+
+.kabalikat-assistant-answer {
+  margin-top: 14px;
+  padding: 14px;
+  border-radius: 10px;
+  background: #f3f7f8;
+  white-space: pre-wrap;
+}
+
+.kabalikat-assistant-answer:empty {
+  display: none;
+}
+
+.kabalikat-scorecard {
+  margin: 18px 0;
+  padding: 16px;
+  border: 1px solid #d5e3e7;
+  border-radius: 12px;
+  background: #f7fafb;
+}
+
+.kabalikat-scorecard h3 {
+  margin: 0;
+}
+
+.kabalikat-scorecard p,
+.kabalikat-scorecard small {
+  color: #60717b;
+}
+
+.admin-ai-analytics-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 18px;
+}
+
+.admin-ai-analytics-grid h3 {
+  margin: 0 0 10px;
+}
+
+.admin-ai-analytics-grid section > p,
+.admin-ai-analytics-grid li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 8px 0;
+}
+
+.admin-ai-analytics-grid ul {
+  padding-left: 18px;
+}
+
+.simulation-procedure-order {
+  margin: 14px 0;
+}
+
+.simulation-procedure-order ol {
+  display: grid;
+  gap: 8px;
+  padding-left: 22px;
+}
+
+.simulation-procedure-order li button {
+  width: 100%;
+  text-align: left;
+}
+
+.simulation-procedure-order li button.is-selected {
+  border-color: #22746e;
+  background: #e6f4f0;
+}
+
+html[data-theme="dark"] .kabalikat-assistant-answer,
+html[data-theme="dark"] .kabalikat-scorecard {
+  border-color: #344852;
+  background: #17242d;
+}
+
+html[data-theme="dark"] .kabalikat-scorecard p,
+html[data-theme="dark"] .kabalikat-scorecard small {
+  color: #a6b6c0;
+}
+
+.admin-announcement-form,
+.admin-resource-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.admin-announcement-form > label,
+.admin-resource-form > label {
+  display: grid;
+  gap: 6px;
+  color: #405969;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.admin-announcement-form > label:nth-of-type(2),
+.admin-resource-form > label:nth-of-type(6),
+.admin-resource-form > label:nth-of-type(7),
+.admin-announcement-form fieldset,
+.admin-announcement-form .form-actions,
+.admin-resource-form .form-actions {
+  grid-column: 1 / -1;
+}
+
+.admin-announcement-form fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid #dce6e9;
+  border-radius: 9px;
+}
+
+.admin-announcement-form legend {
+  padding: 0 5px;
+  color: #405969;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.admin-announcement-form fieldset label,
+.admin-announcement-form .inline-checkbox,
+.admin-resource-form .inline-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #526977;
+  font-size: 11px;
+}
+
+.admin-announcement-form input[type="checkbox"],
+.admin-resource-form input[type="checkbox"] {
+  accent-color: #176d78;
+}
+
+.admin-announcement-list,
+.admin-resource-list {
+  margin-top: 20px;
+}
+
+.admin-announcement-row,
+.admin-resource-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 16px 0;
+  border-top: 1px solid #e8eef0;
+}
+
+.admin-announcement-row h3,
+.admin-resource-row h3 {
+  margin: 0;
+  color: #183a50;
+  font-size: 13px;
+}
+
+.admin-announcement-row p,
+.admin-resource-row p {
+  margin: 7px 0;
+  color: #526977;
+  font-size: 11px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.admin-announcement-row small,
+.admin-resource-row a {
+  color: #60717b;
+  font-size: 10px;
+}
+
+.material-prerequisite-lock {
+  color: #9a6b16;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.admin-resource-row a {
+  color: #176d78;
+  overflow-wrap: anywhere;
+}
+
+.admin-announcement-heading,
+.admin-announcement-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.admin-announcement-actions {
+  flex: 0 0 auto;
+}
+
+html[data-theme="dark"] .admin-announcement-form > label,
+html[data-theme="dark"] .admin-announcement-form legend,
+html[data-theme="dark"] .admin-announcement-form fieldset label,
+html[data-theme="dark"] .admin-announcement-form .inline-checkbox,
+html[data-theme="dark"] .admin-resource-form > label,
+html[data-theme="dark"] .admin-resource-form .inline-checkbox,
+html[data-theme="dark"] .admin-announcement-row h3,
+html[data-theme="dark"] .admin-resource-row h3,
+html[data-theme="dark"] .admin-announcement-row p,
+html[data-theme="dark"] .admin-resource-row p,
+html[data-theme="dark"] .admin-announcement-row small {
+  color: #b7c5cd;
+}
+
+html[data-theme="dark"] .material-prerequisite-lock {
+  color: #e4bb6c;
+}
+
+html[data-theme="dark"] .admin-announcement-form fieldset,
+html[data-theme="dark"] .admin-announcement-row,
+html[data-theme="dark"] .admin-resource-row {
+  border-color: #344852;
+}
+
+@media (max-width: 700px) {
+  .admin-announcement-form,
+  .admin-resource-form {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-announcement-form > label,
+  .admin-resource-form > label,
+  .admin-announcement-form fieldset,
+  .admin-announcement-form .form-actions,
+  .admin-resource-form .form-actions {
+    grid-column: 1;
+  }
+
+  .admin-announcement-row,
+  .admin-resource-row {
+    flex-direction: column;
+  }
+
+  .admin-announcement-actions {
+    align-self: flex-end;
+  }
+}
