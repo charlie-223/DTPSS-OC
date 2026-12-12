@@ -5356,11 +5356,12 @@
     }
   });
   ["copy", "cut", "paste", "drop"].forEach(eventName => {
-    document.getElementById("auth-card").addEventListener(eventName, event => {
+    document.addEventListener(eventName, event => {
       const input = event.target;
-      if (!["login-form", "signup-form"].includes(input.form?.id) || !["password", "confirmPassword"].includes(input.name)) return;
+      if (!(input instanceof HTMLInputElement) || input.type !== "password" ||
+          !["login-form", "signup-form"].includes(input.form?.id)) return;
       event.preventDefault();
-    });
+    }, true);
   });
   document.getElementById("auth-card").addEventListener("input", event => {
     if (event.target.id === "signup-password") updateSignupPasswordStrength();
