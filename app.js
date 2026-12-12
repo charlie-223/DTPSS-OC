@@ -123,6 +123,9 @@
   let offlineWorkspaceOnly = false;
   let workspaceSyncInFlight = false;
   let workspaceConflicts = [];
+  let kabalikatNudgeStartTimer = null;
+  let kabalikatNudgeTimer = null;
+  let kabalikatNudgeShown = false;
   const content = document.getElementById("page-content");
   const backdrop = document.getElementById("modal-backdrop");
   const pageLoader = document.getElementById("page-loader");
@@ -137,6 +140,42 @@
   const signedOutCountdown = document.getElementById("signed-out-countdown");
   const signedOutMessage = document.getElementById("signed-out-message");
   const pageLoaderMessage = pageLoader.querySelector("[data-page-loader-message]");
+  const kabalikatWidget = document.getElementById("kabalikat-widget");
+  const kabalikatLauncher = document.getElementById("kabalikat-launcher");
+  const kabalikatNudge = document.getElementById("kabalikat-nudge");
+  const kabalikatChatPanel = document.getElementById("kabalikat-chat-panel");
+  const kabalikatChatClose = document.getElementById("kabalikat-chat-close");
+  function dismissKabalikatNudge() {
+    if (kabalikatNudgeStartTimer !== null) window.clearTimeout(kabalikatNudgeStartTimer);
+    if (kabalikatNudgeTimer !== null) window.clearTimeout(kabalikatNudgeTimer);
+    kabalikatNudgeStartTimer = null;
+    kabalikatNudgeTimer = null;
+    kabalikatNudge.classList.remove("is-visible");
+    kabalikatNudge.hidden = true;
+  }
+  function updateKabalikatWidgetVisibility() {
+    const appShell = document.getElementById("app-shell");
+    const canUseAssistant = Boolean(currentSession && currentProfile &&
+      ["admin", "staff", "user"].includes(currentProfile.role) &&
+      !appShell.classList.contains("hidden"));
+    kabalikatWidget.hidden = !canUseAssistant;
+    if (!canUseAssistant) {
+      dismissKabalikatNudge();
+      kabalikatNudgeShown = false;
+      kabalikatChatPanel.hidden = true;
+      kabalikatLauncher.setAttribute("aria-expanded", "false");
+      return;
+    }
+    if (kabalikatNudgeShown) return;
+    kabalikatNudgeShown = true;
+    kabalikatNudgeStartTimer = window.setTimeout(() => {
+      kabalikatNudgeStartTimer = null;
+      if (kabalikatWidget.hidden || !kabalikatChatPanel.hidden) return;
+      kabalikatNudge.hidden = false;
+      kabalikatNudge.classList.add("is-visible");
+      kabalikatNudgeTimer = window.setTimeout(dismissKabalikatNudge, 10_000);
+    }, 900);
+  }
   function showPageLoader(message) {
     pageLoaderMessage.textContent = message;
     pageLoader.setAttribute("aria-label", message);
@@ -155,6 +194,7 @@
     document.getElementById("app-shell").classList.add("hidden");
     document.getElementById("landing-page").classList.add("hidden");
     document.getElementById("auth-shell").classList.add("hidden");
+    updateKabalikatWidgetVisibility();
     hidePageLoader();
     signedOutMessage.textContent = message;
     signedOutMessage.classList.toggle("hidden", !message);
@@ -1389,6 +1429,7 @@
     document.getElementById("auth-shell").classList.add("hidden");
     document.getElementById("landing-page").classList.remove("hidden");
     document.getElementById("landing-page").classList.add("is-active");
+    updateKabalikatWidgetVisibility();
   }
   function initializeLandingMotion() {
     const landing = document.getElementById("landing-page");
@@ -1561,6 +1602,7 @@
     document.getElementById("app-shell").classList.add("hidden");
     document.getElementById("landing-page").classList.add("hidden");
     document.getElementById("auth-shell").classList.remove("hidden");
+    updateKabalikatWidgetVisibility();
     const config = readConfig();
     const card = document.getElementById("auth-card");
     if (!window.supabase?.createClient) {
@@ -1620,6 +1662,7 @@
     document.getElementById("app-shell").classList.add("hidden");
     document.getElementById("landing-page").classList.add("hidden");
     document.getElementById("auth-shell").classList.remove("hidden");
+    updateKabalikatWidgetVisibility();
     const isRecovery = passwordRecovery || new URLSearchParams(window.location.hash.slice(1)).get("type") === "recovery";
     document.getElementById("auth-card").innerHTML = `<p class="eyebrow">${isRecovery ? "ACCOUNT RECOVERY" : "ACCOUNT INVITATION"}</p><h1>${isRecovery ? "Choose a new password" : "Accept your invitation"}</h1><p class="auth-description">Set your password, then sign in with your email and password.</p>
       <form class="auth-form" id="password-setup-form">${passwordField("new-password", "password", "New password", "new-password", 8)}${passwordField("confirm-password", "confirmPassword", "Confirm password", "new-password", 8)}${signupPasswordStrengthMarkup("new-password", "setup-password-strength")}<button class="button button-primary" type="submit">Set password and continue</button></form><div id="auth-feedback">${message ? `<p class="auth-message">${escapeHTML(message)}</p>` : ""}</div>`;
@@ -2089,16 +2132,6 @@
         <article class="panel"><div class="panel-header"><h2>My upcoming sessions</h2><button class="panel-link" data-navigate="my-sessions">View my sessions →</button></div><div class="table-wrap"><table><thead><tr><th>Training</th><th>Disaster type</th><th>Date</th><th>Enrollment</th></tr></thead><tbody>${rows || emptyRow(4, "No upcoming sessions yet", "Browse drills and enroll in an available training session.")}</tbody></table></div></article>
         <article class="panel"><div class="panel-header"><h2>Preparedness updates</h2><button class="panel-link" data-action="open-notification-center">Open notifications →</button></div><div class="role-report-list">${workspaceNotifications.slice(0, 3).map(notification => `<article class="role-report-item"><strong>${escapeHTML(notification.title)}</strong><span>${formatDate(notification.created_at?.slice(0, 10))} · ${escapeHTML(notification.message)}</span>${notification.read_at ? badge("Read") : badge("New")}</article>`).join("") || `<div class="empty-state"><strong>No new updates</strong>Relevant training and simulation updates will appear here.</div>`}</div></article>
       </section>
-      <section class="panel kabalikat-assistant-panel" aria-labelledby="kabalikat-assistant-title">
-        <div class="panel-header"><div><p class="eyebrow">KABALIKAT AI · PREPAREDNESS ASSISTANT</p><h2 id="kabalikat-assistant-title">Ask a safety question</h2></div><span class="badge badge-blue">Tagalog / English</span></div>
-        <form data-kabalikat-chat-form class="kabalikat-assistant-form">
-          <label for="kabalikat-question">What would you like to know?</label>
-          <textarea class="form-control" id="kabalikat-question" name="question" maxlength="1000" required placeholder="Halimbawa: Ano ang dapat ilagay sa emergency go-bag?"></textarea>
-          <button class="button button-primary" type="submit">Ask KABALIKAT AI</button>
-        </form>
-        <p class="panel-note">AI guidance is educational and may be incorrect. It is not an emergency service. The app does not yet have a verified Cainta evacuation-center, route, or barangay hotline directory. For immediate life-threatening danger, call 911 and follow official responders.</p>
-        <div class="kabalikat-assistant-answer" data-kabalikat-chat-answer aria-live="polite"></div>
-      </section>
       <h2 class="section-title">Learning & household preparedness</h2>
       <section class="workspace-module-grid" aria-label="Resident preparedness modules">
         <article class="workspace-module-card"><span class="workspace-module-icon">▤</span><div><h3>Learning hub</h3><p>Safety lessons, family preparedness guides, training schedules, and reminders.</p></div><button class="panel-link" data-navigate="browse-drills">Browse learning &amp; training →</button></article>
@@ -2333,7 +2366,7 @@
     return Number.isInteger(seconds) && seconds >= 5 && seconds <= 300 ? seconds : 30;
   }
   async function askKabalikatAssistant(form) {
-    const answer = form.parentElement?.querySelector("[data-kabalikat-chat-answer]");
+    const answer = form.closest("#kabalikat-chat-panel")?.querySelector("[data-kabalikat-chat-answer]");
     const submit = form.querySelector("button[type='submit']");
     const question = String(new FormData(form).get("question") || "").trim();
     if (!answer || !submit || !question) return;
@@ -3475,6 +3508,7 @@
     content.classList.remove("is-entering");
     void content.offsetWidth;
     content.classList.add("is-entering");
+    updateKabalikatWidgetVisibility();
   }
   const commonStatus = (values = ["Scheduled", "Completed", "Cancelled"]) => ({ label: "Status", type: "select", options: values, required: true });
   const schemas = {
@@ -5165,11 +5199,6 @@
       await saveEmergencyResource(event.target);
       return;
     }
-    if (event.target.matches("[data-kabalikat-chat-form]")) {
-      event.preventDefault();
-      await askKabalikatAssistant(event.target);
-      return;
-    }
     if (event.target.matches("[data-resident-household-form]")) {
       event.preventDefault();
       if (isResident()) await saveResidentHousehold(event.target);
@@ -5195,6 +5224,40 @@
     event.target.classList.add("hidden");
     showToast("Invitation sent. The person must accept it using the invitation email.");
     renderUsers();
+  });
+  kabalikatWidget.addEventListener("click", event => {
+    const launcher = event.target.closest("#kabalikat-launcher");
+    if (launcher) {
+      dismissKabalikatNudge();
+      const isOpening = kabalikatChatPanel.hidden;
+      kabalikatChatPanel.hidden = !isOpening;
+      kabalikatLauncher.setAttribute("aria-expanded", String(isOpening));
+      if (isOpening) kabalikatChatClose.focus();
+      return;
+    }
+    if (event.target.closest("[data-kabalikat-chat-close]")) {
+      kabalikatChatPanel.hidden = true;
+      kabalikatLauncher.setAttribute("aria-expanded", "false");
+      kabalikatLauncher.focus();
+      return;
+    }
+    const suggestion = event.target.closest("[data-kabalikat-suggestion]");
+    if (suggestion) {
+      const question = kabalikatChatPanel.querySelector("#kabalikat-chat-question");
+      question.value = suggestion.dataset.kabalikatSuggestion;
+      question.focus();
+    }
+  });
+  kabalikatChatPanel.addEventListener("submit", async event => {
+    if (!event.target.matches("[data-kabalikat-chat-form]")) return;
+    event.preventDefault();
+    await askKabalikatAssistant(event.target);
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || kabalikatChatPanel.hidden) return;
+    kabalikatChatPanel.hidden = true;
+    kabalikatLauncher.setAttribute("aria-expanded", "false");
+    kabalikatLauncher.focus();
   });
   document.getElementById("auth-card").addEventListener("submit", async event => {
     event.preventDefault();

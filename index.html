@@ -387,6 +387,44 @@
       </section>
     </div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <div class="kabalikat-widget" id="kabalikat-widget" hidden>
+      <div class="kabalikat-nudge" id="kabalikat-nudge" role="status" aria-live="polite" hidden>
+        May gusto ka bang malaman o itanong?
+      </div>
+      <section class="kabalikat-chat-panel" id="kabalikat-chat-panel" role="dialog" aria-modal="false" aria-labelledby="kabalikat-chat-title" hidden>
+        <header class="kabalikat-chat-header">
+          <div>
+            <p class="kabalikat-chat-kicker">KABALIKAT AI</p>
+            <h2 id="kabalikat-chat-title">Kaalaman at paghahanda</h2>
+          </div>
+          <button class="kabalikat-chat-close" id="kabalikat-chat-close" type="button" data-kabalikat-chat-close aria-label="Isara ang KABALIKAT AI">×</button>
+        </header>
+        <div class="kabalikat-chat-body">
+          <p class="kabalikat-chat-intro">Magtanong tungkol sa paghahanda para sa sakuna. Maaari kang magsulat sa Tagalog o English.</p>
+          <p class="kabalikat-suggestions-title">Mga mungkahing tanong</p>
+          <div class="kabalikat-suggestions" role="group" aria-label="Mga mungkahing tanong">
+            <button class="kabalikat-suggestion" type="button" data-kabalikat-suggestion="Ano ang dapat ilagay sa emergency go-bag?">Ano ang ilalagay sa emergency go-bag?</button>
+            <button class="kabalikat-suggestion" type="button" data-kabalikat-suggestion="Ano ang dapat gawin kapag lumindol?">Ano ang dapat gawin kapag lumindol?</button>
+            <button class="kabalikat-suggestion" type="button" data-kabalikat-suggestion="Paano maghanda sa baha o bagyo?">Paano maghanda sa baha o bagyo?</button>
+            <button class="kabalikat-suggestion" type="button" data-kabalikat-suggestion="Paano gumawa ng family emergency plan?">Paano gumawa ng family emergency plan?</button>
+          </div>
+          <form class="kabalikat-chat-form" id="kabalikat-chat-form" data-kabalikat-chat-form>
+            <label for="kabalikat-chat-question">Ano ang gusto mong itanong?</label>
+            <textarea class="form-control" id="kabalikat-chat-question" name="question" maxlength="1000" required placeholder="I-type ang tanong mo rito..."></textarea>
+            <button class="button button-primary" type="submit">Itanong sa KABALIKAT AI</button>
+          </form>
+          <div class="kabalikat-chat-answer" data-kabalikat-chat-answer aria-live="polite"></div>
+          <p class="kabalikat-chat-disclaimer">Pangkalahatang gabay lamang ang sagot ng AI, hindi ito serbisyong pang-emergency. Tumawag sa 911 kapag may agarang panganib.</p>
+        </div>
+      </section>
+      <button class="kabalikat-launcher" id="kabalikat-launcher" type="button" aria-haspopup="dialog" aria-controls="kabalikat-chat-panel" aria-expanded="false">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none">
+          <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-5 4v-4.5a2.5 2.5 0 0 1-1-2Z" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M8 8h8M8 11.5h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+        </svg>
+        <span>KABALIKAT AI</span>
+      </button>
+    </div>
     <button class="install-app-button" id="install-app-button" type="button" aria-haspopup="dialog" hidden>
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none">
         <path d="M12 3v12m0 0 4-4m-4 4-4-4M5 16v4h14v-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
