@@ -148,6 +148,7 @@
   const kabalikatLanguageSelect = document.getElementById("kabalikat-chat-language");
   const kabalikatChatQuestion = document.getElementById("kabalikat-chat-question");
   const kabalikatSuggestions = document.getElementById("kabalikat-suggestions");
+  const kabalikatConversation = document.querySelector("[data-kabalikat-conversation]");
   const kabalikatLanguageCopy = {
     en: {
       title: "Preparedness & safety",
@@ -2494,16 +2495,44 @@
     const seconds = Number(scenario?.decisionWindowSeconds);
     return Number.isInteger(seconds) && seconds >= 5 && seconds <= 300 ? seconds : 30;
   }
+  function appendKabalikatMessage(role, text) {
+    if (!kabalikatConversation) return null;
+    const bubble = document.createElement("article");
+    bubble.className = `kabalikat-message kabalikat-message-${role}`;
+    const label = document.createElement("span");
+    label.className = "kabalikat-message-label";
+    label.textContent = role === "user"
+      ? (currentKabalikatLanguage() === "fil" ? "Ikaw" : "You")
+      : "KABALIKAT AI";
+    const copy = document.createElement("p");
+    copy.textContent = text;
+    bubble.append(label, copy);
+    kabalikatConversation.append(bubble);
+    kabalikatConversation.scrollTop = kabalikatConversation.scrollHeight;
+    return bubble;
+  }
+  function appendKabalikatTyping() {
+    if (!kabalikatConversation) return null;
+    const bubble = document.createElement("article");
+    bubble.className = "kabalikat-message kabalikat-message-assistant kabalikat-typing";
+    bubble.setAttribute("aria-label", "KABALIKAT AI is responding");
+    bubble.innerHTML = '<span class="kabalikat-message-label">KABALIKAT AI</span><span class="kabalikat-typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>';
+    kabalikatConversation.append(bubble);
+    kabalikatConversation.scrollTop = kabalikatConversation.scrollHeight;
+    return bubble;
+  }
   async function askKabalikatAssistant(form) {
-    const answer = form.closest("#kabalikat-chat-panel")?.querySelector("[data-kabalikat-chat-answer]");
     const submit = form.querySelector("button[type='submit']");
     const question = String(new FormData(form).get("question") || "").trim();
-    if (!answer || !submit || !question) return;
+    if (!submit || !question) return;
     const language = currentKabalikatLanguage();
     const copy = kabalikatLanguageCopy[language];
+    appendKabalikatMessage("user", question);
+    kabalikatSuggestions?.classList.add("has-chat");
+    const typing = appendKabalikatTyping();
+    kabalikatChatQuestion.value = "";
     submit.disabled = true;
     kabalikatLanguageSelect.disabled = true;
-    answer.textContent = copy.loading;
     try {
       const { data: sessionData, error: sessionError } = await supabaseClient.auth.getSession();
       const accessToken = sessionData?.session?.access_token;
@@ -2528,15 +2557,12 @@
       if (!response.ok || result?.error || !result?.answer) {
         throw new Error(result?.error || `KABALIKAT AI returned HTTP ${response.status}.`);
       }
-      answer.innerHTML = `<p>${escapeHTML(result.answer)}</p>`;
-      if (result.source === "verified-local-directory-unavailable") {
-        answer.dataset.source = result.source;
-      } else {
-        delete answer.dataset.source;
-      }
+      typing?.remove();
+      appendKabalikatMessage("assistant", result.answer);
     } catch (error) {
       console.error("KABALIKAT AI could not answer the resident question:", error);
-      answer.textContent = `${copy.errorPrefix}${error.message}`;
+      typing?.remove();
+      appendKabalikatMessage("assistant", `${copy.errorPrefix}${error.message}`);
       showToast(`${copy.errorToastPrefix}${error.message}`, true);
     } finally {
       submit.disabled = false;
@@ -5383,19 +5409,26 @@
     if (suggestion) {
       const question = kabalikatChatPanel.querySelector("#kabalikat-chat-question");
       question.value = suggestion.dataset.kabalikatSuggestion;
-      question.focus();
+      kabalikatChatPanel.querySelector("[data-kabalikat-chat-form]").requestSubmit();
     }
   });
   kabalikatLanguageSelect.addEventListener("change", () => {
     applyKabalikatLanguage();
-    const answer = kabalikatChatPanel.querySelector("[data-kabalikat-chat-answer]");
-    answer.textContent = "";
-    delete answer.dataset.source;
+    kabalikatConversation.innerHTML = "";
+    kabalikatSuggestions?.classList.remove("has-chat");
   });
   kabalikatChatPanel.addEventListener("submit", async event => {
     if (!event.target.matches("[data-kabalikat-chat-form]")) return;
     event.preventDefault();
     await askKabalikatAssistant(event.target);
+  });
+  kabalikatChatQuestion.addEventListener("keydown", event => {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      if (!event.currentTarget.form?.querySelector("button[type='submit']").disabled) {
+        event.currentTarget.form.requestSubmit();
+      }
+    }
   });
   document.addEventListener("keydown", event => {
     if (event.key !== "Escape" || kabalikatChatPanel.hidden) return;

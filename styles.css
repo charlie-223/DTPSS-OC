@@ -851,8 +851,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 .kabalikat-chat-panel {
-  width: min(380px, calc(100vw - 36px));
-  max-height: min(76dvh, 640px);
+  width: min(420px, calc(100vw - 36px));
+  height: min(680px, calc(100dvh - 92px));
+  max-height: min(680px, calc(100dvh - 92px));
   position: absolute;
   bottom: calc(100% + 12px);
   left: 0;
@@ -894,13 +895,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   font-size: 23px;
   line-height: 1;
 }
-.kabalikat-chat-body { min-height: 0; overflow-y: auto; padding: 15px; }
+.kabalikat-chat-body { min-height: 0; flex: 1 1 auto; display: flex; flex-direction: column; overflow: hidden; padding: 15px; }
 .kabalikat-chat-intro { margin: 0 0 13px; color: #556776; font-size: 12px; line-height: 1.55; }
 .kabalikat-chat-language { display: grid; gap: 6px; margin-bottom: 13px; }
 .kabalikat-chat-language label { color: #34495a; font-size: 11px; font-weight: 700; }
 .kabalikat-chat-language select { min-height: 38px; font-size: 12px; }
 .kabalikat-suggestions-title { margin: 0 0 8px; color: #435668; font-size: 11px; font-weight: 800; }
-.kabalikat-suggestions { display: grid; gap: 7px; margin-bottom: 15px; }
+.kabalikat-suggestions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin-bottom: 12px; }
+.kabalikat-suggestions.has-chat { display: none; }
 .kabalikat-suggestion {
   min-height: 38px;
   padding: 8px 10px;
@@ -914,24 +916,76 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   transition: border-color .2s, background .2s;
 }
 .kabalikat-suggestion:hover { border-color: #9dcbb5; background: #eef7f2; }
-.kabalikat-chat-form { display: grid; gap: 8px; }
-.kabalikat-chat-form label { color: #34495a; font-size: 11px; font-weight: 700; }
-.kabalikat-chat-form textarea { min-height: 72px; max-height: 150px; resize: vertical; font-size: 12px; }
-.kabalikat-chat-form .button { width: 100%; min-height: 42px; }
-.kabalikat-chat-answer {
-  margin-top: 12px;
-  padding: 0 11px;
-  border-radius: 9px;
-  color: #334858;
-  background: #f3f7f8;
+.kabalikat-conversation {
+  min-height: 140px;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 2px 12px;
+  scrollbar-width: thin;
+}
+.kabalikat-conversation:empty { display: none; }
+.kabalikat-message {
+  max-width: 86%;
+  display: grid;
+  gap: 5px;
+  padding: 10px 12px;
+  border-radius: 14px;
   font-size: 12px;
   line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  animation: kabalikat-message-in .18s ease-out both;
 }
-.kabalikat-chat-answer:empty { display: none; }
-.kabalikat-chat-answer:not(:empty) { padding-top: 10px; padding-bottom: 10px; }
-.kabalikat-chat-answer p { margin: 0; }
+@keyframes kabalikat-message-in {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.kabalikat-message-label {
+  color: #71818b;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.kabalikat-message p { margin: 0; }
+.kabalikat-message-user {
+  align-self: flex-end;
+  border-bottom-right-radius: 4px;
+  color: #fff;
+  background: #176b65;
+}
+.kabalikat-message-user .kabalikat-message-label { color: #cfece5; }
+.kabalikat-message-assistant {
+  align-self: flex-start;
+  border: 1px solid #dde7e3;
+  border-bottom-left-radius: 4px;
+  color: #334858;
+  background: #f3f7f5;
+}
+.kabalikat-typing { min-width: 92px; }
+.kabalikat-typing-dots { height: 18px; display: flex; align-items: center; gap: 4px; }
+.kabalikat-typing-dots i {
+  width: 6px;
+  height: 6px;
+  display: block;
+  border-radius: 50%;
+  background: #81958d;
+  animation: kabalikat-dot-bounce 1s infinite ease-in-out;
+}
+.kabalikat-typing-dots i:nth-child(2) { animation-delay: .14s; }
+.kabalikat-typing-dots i:nth-child(3) { animation-delay: .28s; }
+@keyframes kabalikat-dot-bounce {
+  0%, 60%, 100% { transform: translateY(0); opacity: .55; }
+  30% { transform: translateY(-4px); opacity: 1; }
+}
+.kabalikat-chat-form { display: grid; flex: 0 0 auto; gap: 8px; padding-top: 10px; border-top: 1px solid #edf1f2; }
+.kabalikat-chat-form label { color: #34495a; font-size: 11px; font-weight: 700; }
+.kabalikat-chat-form textarea { min-height: 72px; max-height: 150px; resize: vertical; font-size: 12px; }
+.kabalikat-chat-form .button { width: 100%; min-height: 42px; }
 .kabalikat-chat-disclaimer { margin: 12px 0 0; color: #73818b; font-size: 10px; line-height: 1.45; }
 html[data-theme="dark"] .kabalikat-launcher {
   border-color: #3c6759;
@@ -956,17 +1010,26 @@ html[data-theme="dark"] .kabalikat-suggestion {
   background: #1d302d;
 }
 html[data-theme="dark"] .kabalikat-suggestion:hover { border-color: #5a9079; background: #254239; }
-html[data-theme="dark"] .kabalikat-chat-answer { color: #d6e0e6; background: #101a22; }
+html[data-theme="dark"] .kabalikat-chat-form { border-color: #344852; }
+html[data-theme="dark"] .kabalikat-message-label { color: #9fb0ba; }
+html[data-theme="dark"] .kabalikat-message-assistant { border-color: #344852; color: #d6e0e6; background: #101a22; }
+html[data-theme="dark"] .kabalikat-message-user { color: #fff; background: #176b65; }
+html[data-theme="dark"] .kabalikat-message-user .kabalikat-message-label { color: #cfece5; }
+html[data-theme="dark"] .kabalikat-typing-dots i { background: #9db3aa; }
 html[data-theme="dark"] .kabalikat-chat-disclaimer { color: #9baab3; }
 @media (max-width: 420px) {
   .kabalikat-widget { bottom: max(14px, env(safe-area-inset-bottom)); left: max(12px, env(safe-area-inset-left)); }
   .kabalikat-launcher { min-height: 46px; gap: 7px; padding: 0 12px; font-size: 11px; }
-  .kabalikat-chat-panel { width: calc(100vw - 24px); max-height: calc(100dvh - 92px); }
+  .kabalikat-chat-panel { width: calc(100vw - 24px); height: calc(100dvh - 92px); max-height: calc(100dvh - 92px); }
   .kabalikat-chat-body { padding: 12px; }
+  .kabalikat-suggestions { grid-template-columns: 1fr; }
+  .kabalikat-message { max-width: 92%; }
 }
 @media (prefers-reduced-motion: reduce) {
   .kabalikat-nudge.is-visible,
-  .kabalikat-chat-panel:not([hidden]) { animation: none; }
+  .kabalikat-chat-panel:not([hidden]),
+  .kabalikat-message { animation: none; }
+  .kabalikat-typing-dots i { animation: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .install-app-button { animation: none; }
