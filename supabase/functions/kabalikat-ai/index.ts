@@ -245,6 +245,43 @@ function localEmergencyDirectoryQuestion(question: string) {
     .test(question);
 }
 
+function generalPreparednessFallback(question: string, language: ChatLanguage) {
+  const filipino = language === "fil";
+  if (/\b(go[- ]?bag|emergency bag|gog bag|kaldero|pack|bagahe)\b|handa.*bag/i.test(question) ||
+      (filipino && /\bgo[- ]?bag\b|emerhensyang bag|bag.*emerhens/i.test(question))) {
+    return filipino
+      ? "Para sa Go-Bag: maghanda ng maikling pagkain at tubig, first-aid kit, gamot, flashlight at spare batteries, kapote o payong, spare clothes, whistle, dokumento sa waterproof pouch, power bank, at emergency contacts. Panatilihing nasa madaling abutin at suriin/ipalit ang supply kada kalahating taon."
+      : "For a Go-Bag, prepare drinking water, ready-to-eat food, a first-aid kit, medicines, flashlight and spare batteries, rain gear, spare clothing, a whistle, waterproof copies of important documents, a power bank, and emergency contacts. Keep it accessible and replace expired supplies regularly.";
+  }
+  if (/\bearthquake|lindol|quake\w*\b/i.test(question) ||
+      (filipino && /\blindol\b/i.test(question))) {
+    return filipino
+      ? "Sa lindol: gawin ang Drop, Cover, at Hold On. Magtago sa ilalim ng matibay na mesa at protektahan ang ulo at leeg. Huwag tumakbo palabas habang nanginginig. Pag humupa ang pagyanig, lumabas nang maingat, sundan ang opisyal na evacuation route, at mag-ingat sa sirang linya at gusali. Kung may agarang panganib sa buhay, tawagan ang 911."
+      : "During an earthquake, Drop, Cover, and Hold On. Take cover under sturdy furniture and protect your head and neck. Do not run outside while shaking. After shaking stops, evacuate carefully using an official route and watch for damaged structures or utility lines. For immediate life-threatening danger, call 911.";
+  }
+  if (/\bfire|sunog|smoke|usok\b/i.test(question) ||
+      (filipino && /\bsunog|usok\b/i.test(question))) {
+    return filipino
+      ? "Sa sunog: buksan ang alarma, lumabas nang mabilis at maayos, at pumunta sa paunang itinalagang assembly area. Isara ang pintong dinaanan kung ligtas, huwag gumamit ng elevator, at huwag bumalik para kumuha ng gamit. Kung puno ng usok ang daan, gumapang kung kailangan at lumayo sa sunog. Tawagan ang 911 para sa aktwal na emergency."
+      : "During a fire, activate the alarm, evacuate quickly and calmly, and go to the designated assembly area. Close doors only if it is safe, never use elevators, and do not return for belongings. If smoke is heavy, keep low and move away from the fire. Call 911 for an actual emergency.";
+  }
+  if (/\bflood|typhoon|baha|bagyo|storm|ulan\b/i.test(question) ||
+      (filipino && /\bbaha|bagyo\b/i.test(question))) {
+    return filipino
+      ? "Para sa baha o bagyo: makinig sa opisyal na banta at pre-emptive evacuation advisory. Ilipat sa mas mataas at ligtas na lugar, ilayo ang mahahalagang gamit at gamit sa emergency sa panganib, at huwag tumawid sa rumaragasang baha. Huwag maglakad o magmaneho sa hindi alam na lalim ng tubig. Sundan ang municipal at BDRRMC updates."
+      : "For floods or typhoons, follow official warnings and pre-emptive evacuation instructions. Move to higher ground or a designated safe area, protect essential supplies, and never enter moving or unknown floodwater. Do not walk or drive through flooded roads. Follow Municipality of Cainta and BDRRMC updates.";
+  }
+  if (/\bfamily|pamilya|household|emer[g]?ency plan|meeting point|contact plan\b/i.test(question) ||
+      (filipino && /\bpamilya|tahanan|meeting point|emergency plan\b/i.test(question))) {
+    return filipino
+      ? "Gumawa ng family emergency plan: tukuyin ang dalawang meeting point, emergency contact at out-of-town contact, paraan ng komunikasyon kapag walang signal, mga evacuation route, at listahan ng special needs at gamot ng bawat miyembro. Maghanda ng Go-Bag at regular na mag-simulate kasama ang pamilya."
+      : "Create a family emergency plan: identify two meeting points, an emergency contact and an out-of-area contact, communication methods if signal is unavailable, evacuation routes, and special needs or medicines for each household member. Prepare a Go-Bag and practice the plan regularly.";
+  }
+  return filipino
+    ? "Makakatulong ang maikling preparedness steps: malaman ang opisyal na evacuation route, maghanda ng Go-Bag, itala ang emergency contacts, at makinig sa Municipality of Cainta at BDRRMC advisories. Para sa agarang life-threatening emergency, tawagan ang 911."
+    : "Use these preparedness steps: know official evacuation routes, prepare a Go-Bag, save emergency contacts, and follow Municipality of Cainta and BDRRMC advisories. For immediate life-threatening danger, call 911.";
+}
+
 async function localEmergencyDirectoryAnswer(
   question: string,
   service: SupabaseClient<KabalikatDatabase>,
@@ -567,12 +604,14 @@ Deno.serve(async request => {
         question,
       );
       if (!answer) {
-        return jsonResponse(503, { error: "KABALIKAT AI is not configured yet. An Admin must configure the Gemini API secret on the secure server." }, origin);
+        const fallback = generalPreparednessFallback(question, language);
+        return jsonResponse(200, { answer: fallback, source: "local-safety-guidance-fallback" }, origin);
       }
       return jsonResponse(200, { answer, source: "gemini" }, origin);
     } catch (error) {
       console.error("KABALIKAT AI chat request failed:", error);
-      return jsonResponse(502, { error: error instanceof Error ? error.message : "KABALIKAT AI could not answer right now." }, origin);
+      const fallback = generalPreparednessFallback(question, language);
+      return jsonResponse(200, { answer: fallback, source: "local-safety-guidance-fallback" }, origin);
     }
   }
 
