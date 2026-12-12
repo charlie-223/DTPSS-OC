@@ -101,7 +101,7 @@ function collectInteractionText(value: unknown): string {
   for (const [key, child] of Object.entries(value)) {
     if (key === "text" || key === "output_text") {
       if (typeof child === "string") parts.push(child);
-    } else if (key === "outputs" || key === "content" || key === "parts") {
+    } else if (key === "outputs" || key === "content" || key === "parts" || key === "steps") {
       parts.push(collectInteractionText(child));
     }
   }
