@@ -93,6 +93,21 @@ function hasPersonalContactDetails(value: string) {
     /(?:\+?63|0)\s*9(?:[\s()-]*\d){9}/.test(value);
 }
 
+function collectInteractionText(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) return value.map(collectInteractionText).join("");
+  if (!isRecord(value)) return "";
+  const parts: string[] = [];
+  for (const [key, child] of Object.entries(value)) {
+    if (key === "text" || key === "output_text") {
+      if (typeof child === "string") parts.push(child);
+    } else if (key === "outputs" || key === "content" || key === "parts") {
+      parts.push(collectInteractionText(child));
+    }
+  }
+  return parts.join("");
+}
+
 async function generateText(systemInstruction: string, userPrompt: string) {
   const apiKey = Deno.env.get("GEMINI_API_KEY");
   if (!apiKey) return null;
@@ -159,7 +174,7 @@ async function generateText(systemInstruction: string, userPrompt: string) {
           ? result.output_text
           : Array.isArray(result?.outputs)
             ? result.outputs
-              .map((output: { text?: unknown }) => typeof output.text === "string" ? output.text : "")
+              .map((output: unknown) => collectInteractionText(output))
               .join("")
             : "")
         : (result?.candidates?.[0]?.content?.parts
