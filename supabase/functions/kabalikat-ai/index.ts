@@ -100,6 +100,7 @@ async function generateText(systemInstruction: string, userPrompt: string) {
   const candidateModels = [
     configuredModel,
     "gemini-3.8-flash",
+    "gemini-flash-latest",
     "gemini-2.5-flash",
     "gemini-2.5-flash-lite",
     "gemini-2.0-flash",
@@ -114,22 +115,32 @@ async function generateText(systemInstruction: string, userPrompt: string) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 20_000);
     try {
-      const response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "x-goog-api-key": apiKey,
-          },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: systemInstruction }] },
-            contents: [{ role: "user", parts: [{ text: userPrompt }] }],
-            generationConfig: { temperature: 0.2, maxOutputTokens: 512 },
-          }),
-          signal: controller.signal,
+      const useInteractionsApi = model === "gemini-3.8-flash" ||
+        model === "gemini-flash-latest";
+      const endpoint = useInteractionsApi
+        ? "https://generativelanguage.googleapis.com/v1beta/interactions"
+        : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+      const body = useInteractionsApi
+        ? {
+          model,
+          input: userPrompt,
+          system_instruction: systemInstruction,
+          generation_config: { temperature: 0.2, max_output_tokens: 512 },
+        }
+        : {
+          systemInstruction: { parts: [{ text: systemInstruction }] },
+          contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+          generationConfig: { temperature: 0.2, maxOutputTokens: 512 },
+        };
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
         },
-      );
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      });
       if (!response.ok) {
         lastStatus = response.status;
         const detail = await response.text();
@@ -138,12 +149,20 @@ async function generateText(systemInstruction: string, userPrompt: string) {
         continue;
       }
       const result = await response.json();
-      const text = result?.candidates?.[0]?.content?.parts
-        ?.map((part: { text?: unknown }) => typeof part.text === "string" ? part.text : "")
-        .join("")
-        .trim();
-      if (!text) throw new Error("Gemini returned an empty response.");
-      return text.slice(0, 4000);
+      const text = useInteractionsApi
+        ? (typeof result?.output_text === "string"
+          ? result.output_text
+          : Array.isArray(result?.outputs)
+            ? result.outputs
+              .map((output: { text?: unknown }) => typeof output.text === "string" ? output.text : "")
+              .join("")
+            : "")
+        : (result?.candidates?.[0]?.content?.parts
+          ?.map((part: { text?: unknown }) => typeof part.text === "string" ? part.text : "")
+          .join("") || "");
+      const trimmedText = text.trim();
+      if (!trimmedText) throw new Error("Gemini returned an empty response.");
+      return trimmedText.slice(0, 4000);
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") {
         lastStatus = 504;
