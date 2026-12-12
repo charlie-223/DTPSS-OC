@@ -2544,7 +2544,7 @@
           "apikey": DEFAULT_CONFIG.anonKey,
           "Authorization": `Bearer ${accessToken}`,
         },
-        body: JSON.stringify({ action: "chat", question, language }),
+        body: JSON.stringify({ action: "chat", question, language: "auto" }),
       });
       let result = null;
       try {

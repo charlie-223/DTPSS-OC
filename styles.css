@@ -895,7 +895,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   font-size: 23px;
   line-height: 1;
 }
-.kabalikat-chat-body { min-height: 0; flex: 1 1 auto; display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; padding: 22px 15px 24px; }
+.kabalikat-chat-body { min-height: 0; flex: 1 1 auto; display: flex; flex-direction: column; justify-content: flex-end; overflow-y: auto; overscroll-behavior: contain; padding: 22px 15px 24px; }
 .kabalikat-chat-intro { margin: 0 0 13px; color: #556776; font-size: 12px; line-height: 1.55; }
 .kabalikat-suggestions-title { margin: 0 0 8px; color: #435668; font-size: 11px; font-weight: 800; }
 .kabalikat-suggestions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin-bottom: 12px; }

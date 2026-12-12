@@ -227,10 +227,11 @@ async function consumeQuota(
   return null;
 }
 
-function safetyInstruction(language: ChatLanguage) {
+function safetyInstruction(language: ChatLanguage, accountContext = "") {
   return [
     "You are KABALIKAT AI, a disaster-preparedness learning assistant for Cainta, Rizal.",
-    `Respond only in ${language === "fil" ? "Filipino" : "English"}, regardless of the language used in the question. Do not mix languages.`,
+    `Respond in the language used by the user: Filipino for Filipino questions and English for English questions.`,
+    accountContext ? `Use only the following account-safe workspace context, and never disclose data outside this account scope:\n${accountContext}` : "",
     "Give general preparedness education, not a diagnosis, rescue dispatch, or guarantee of safety.",
     "Never invent Cainta evacuation centers, routes, barangay hotlines, officials, alerts, or current conditions.",
     "Use verified local directory facts only when they are explicitly supplied with the question. If none are supplied, say that verified local details are unavailable and direct the user to official Municipality of Cainta/BDRRMC channels. For immediate life-threatening danger, tell them to call 911.",
@@ -245,6 +246,142 @@ function localEmergencyDirectoryQuestion(question: string) {
     .test(question);
 }
 
+function detectChatLanguage(question: string): ChatLanguage {
+  return /[\u00C0-\u024F]|[^\x00-\x7F]/.test(question) ||
+    /\b(ako|ang|ano|ba|bakit|dapat|din|gusto|ito|iyong|ko|kung|may|mo|mga|namin|niyo|paano|para|rin|saan|tungkol|wala|yung|lindol|bagyo|baha|sunog)\b/i.test(question)
+    ? "fil"
+    : "en";
+}
+
+function workspacePayloadText(payload: Json | null | undefined, keys: string[]) {
+  if (!isRecord(payload)) return "";
+  return keys.map(key => {
+    const value = payload[key];
+    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+      return `${key}: ${String(value)}`;
+    }
+    return "";
+  }).filter(Boolean).join(", ");
+}
+
+async function buildOwnAccountContext(
+  profile: { role: string },
+  userId: string,
+  caller: SupabaseClient<KabalikatDatabase>,
+  service: SupabaseClient<KabalikatDatabase>,
+) {
+  const role = profile.role;
+  if (role === "user") {
+    const [
+      participantResult,
+      programResult,
+      scenarioResult,
+      assessmentResult,
+      feedbackResult,
+      householdResult,
+      checkinResult,
+    ] = await Promise.all([
+      service.from("workspace_records").select("record_id,payload").eq("collection", "participants").eq("payload->>userId", userId).limit(100),
+      caller.from("workspace_records").select("record_id,payload").eq("collection", "programs").limit(200),
+      caller.from("workspace_records").select("record_id,payload").eq("collection", "scenarios").limit(200),
+      service.from("ai_assessments").select("hazard,accuracy_score,response_score,procedural_score,final_score,readiness_class,knowledge_gaps,feedback,created_at").eq("resident_id", userId).order("created_at", { ascending: false }).limit(20),
+      service.from("workspace_records").select("record_id,payload").eq("collection", "trainingFeedback").eq("payload->>userId", userId).limit(100),
+      service.from("workspace_records").select("payload").eq("collection", "residentHouseholds").eq("payload->>userId", userId).limit(1),
+      service.from("workspace_records").select("payload").eq("collection", "residentCheckins").eq("payload->>userId", userId).order("record_id", { ascending: false }).limit(20),
+    ]);
+
+    const participants = (participantResult.data || [])
+      .filter(record => isRecord(record.payload))
+      .map(record => ({ id: record.record_id, payload: record.payload as Record<string, Json> }));
+    const participantIds = new Set(participants.map(record => record.id));
+    const ownEvaluationsResult = await service.from("workspace_records")
+      .select("record_id,payload")
+      .eq("collection", "evaluations")
+      .limit(1000);
+    const ownEvaluations = (ownEvaluationsResult.data || [])
+      .filter(record => isRecord(record.payload) &&
+        participantIds.has(String(record.payload.participantId || "")))
+      .map(record => workspacePayloadText(record.payload, ["participantId", "score", "rating", "average", "status", "date", "feedback", "safety", "teamwork", "response", "notes"]));
+
+    const ownSessions = participants.map(record =>
+      workspacePayloadText(record.payload, ["programId", "status", "name", "phone", "date", "attendance"])
+    ).filter(Boolean);
+    const availablePrograms = (programResult.data || [])
+      .filter(record => isRecord(record.payload) &&
+        record.payload.status === "Scheduled")
+      .map(record => workspacePayloadText(record.payload, ["title", "disasterType", "date", "time", "location", "capacity", "status", "instructorId"]))
+      .filter(Boolean);
+    const availableScenarios = (scenarioResult.data || [])
+      .filter(record => isRecord(record.payload))
+      .map(record => workspacePayloadText(record.payload, ["title", "hazard", "severity", "duration", "affectedZone"]))
+      .filter(Boolean);
+    const practiceResults = (assessmentResult.data || []).map(row =>
+      `hazard=${row.hazard || "General"}, score=${row.final_score ?? "none"}, readiness=${row.readiness_class || "none"}, accuracy=${row.accuracy_score ?? "none"}, response=${row.response_score ?? "none"}, procedure=${row.procedural_score ?? "none"}, date=${row.created_at || "unknown"}`
+    );
+    const feedback = (feedbackResult.data || [])
+      .filter(record => isRecord(record.payload))
+      .map(record => workspacePayloadText(record.payload, ["programId", "rating", "comments", "createdAt"]))
+      .filter(Boolean);
+    const household = householdResult.data?.[0]?.payload && isRecord(householdResult.data[0].payload)
+      ? workspacePayloadText(householdResult.data[0].payload, ["safetyStatus", "barangay", "priorityNeeds", "completedLessons", "emergencyContact"])
+      : "";
+    const checkins = (checkinResult.data || [])
+      .filter(record => isRecord(record.payload))
+      .map(record => workspacePayloadText(record.payload, ["status", "barangay", "needsAssistance", "checkedInAt", "message"]))
+      .filter(Boolean);
+
+    return [
+      "Account scope: Resident. Use only this resident's own data.",
+      `Own training sessions/enrollment records: ${ownSessions.length ? ownSessions.join("; ") : "none"}.`,
+      `Own instructor evaluations: ${ownEvaluations.length ? ownEvaluations.join("; ") : "none"}.`,
+      `Own practice results: ${practiceResults.length ? practiceResults.join("; ") : "none"}.`,
+      `Own training feedback: ${feedback.length ? feedback.join("; ") : "none"}.`,
+      `Own household profile/check-ins: ${[household, checkins.join("; ")].filter(Boolean).join(" | ") || "none"}.`,
+      `Available public training programs: ${availablePrograms.length ? availablePrograms.join("; ") : "none"}.`,
+      `Available public simulation scenarios: ${availableScenarios.length ? availableScenarios.join("; ") : "none"}.`,
+      "Privacy rule: Never name or reveal another resident, participant, staff account, or administrator.",
+    ].join("\n");
+  }
+
+  if (role === "staff") {
+    const [programResult, scenarioResult] = await Promise.all([
+      caller.from("workspace_records").select("record_id,payload").eq("collection", "programs").limit(500),
+      caller.from("workspace_records").select("record_id,payload").eq("collection", "scenarios").limit(500),
+    ]);
+    const assignedPrograms = (programResult.data || [])
+      .filter(record => isRecord(record.payload) && String(record.payload.instructorId || "") === userId)
+      .map(record => workspacePayloadText(record.payload, ["title", "disasterType", "date", "time", "location", "status", "capacity"]))
+      .filter(Boolean);
+    const assignedScenarioIds = new Set((programResult.data || [])
+      .filter(record => isRecord(record.payload) && String(record.payload.instructorId || "") === userId)
+      .map(record => isRecord(record.payload) ? String(record.payload.scenarioId || "") : "")
+      .filter(Boolean));
+    const assignedScenarios = (scenarioResult.data || [])
+      .filter(record => assignedScenarioIds.has(record.record_id))
+      .map(record => workspacePayloadText(record.payload, ["title", "hazard", "severity", "duration", "affectedZone"]))
+      .filter(Boolean);
+    return [
+      "Account scope: Staff/Instructor. Use only this staff account's assigned work.",
+      `Assigned training programs: ${assignedPrograms.length ? assignedPrograms.join("; ") : "none"}.`,
+      `Assigned simulation scenarios: ${assignedScenarios.length ? assignedScenarios.join("; ") : "none"}.`,
+      "Privacy rule: Do not reveal unrelated resident names or records. Summarize only aggregate or operational information needed for assigned work.",
+    ].join("\n");
+  }
+
+  const [programResult, scenarioResult, participantResult] = await Promise.all([
+    service.from("workspace_records").select("record_id,payload").eq("collection", "programs").limit(500),
+    service.from("workspace_records").select("record_id,payload").eq("collection", "scenarios").limit(500),
+    service.from("workspace_records").select("record_id,payload").eq("collection", "participants").limit(1000),
+  ]);
+  const programs = (programResult.data || []).length;
+  const scheduled = (programResult.data || []).filter(record => isRecord(record.payload) && record.payload.status === "Scheduled").length;
+  const scenarios = (scenarioResult.data || []).length;
+  const enrolled = (participantResult.data || []).filter(record => isRecord(record.payload) && record.payload.status === "Confirmed").length;
+  return [
+    "Account scope: Admin. Provide role-safe workspace summaries, not personal details of named residents or staff.",
+    `Aggregate workspace data: ${programs} programs, ${scheduled} scheduled, ${scenarios} simulations, ${enrolled} confirmed enrollments.`,
+  ].join("\n");
+}
 function generalPreparednessFallback(question: string, language: ChatLanguage) {
   const filipino = language === "fil";
   if (/\b(go[- ]?bag|emergency bag|gog bag|kaldero|pack|bagahe)\b|handa.*bag/i.test(question) ||
@@ -280,6 +417,30 @@ function generalPreparednessFallback(question: string, language: ChatLanguage) {
   return filipino
     ? "Makakatulong ang maikling preparedness steps: malaman ang opisyal na evacuation route, maghanda ng Go-Bag, itala ang emergency contacts, at makinig sa Municipality of Cainta at BDRRMC advisories. Para sa agarang life-threatening emergency, tawagan ang 911."
     : "Use these preparedness steps: know official evacuation routes, prepare a Go-Bag, save emergency contacts, and follow Municipality of Cainta and BDRRMC advisories. For immediate life-threatening danger, call 911.";
+}
+
+function accountContextFallback(question: string, accountContext: string, language: ChatLanguage) {
+  const isAccountQuestion = /\b(my|mine|own|account|stats|statistic|history|performance|training|session|program|simulation|scenario|enroll|joined|salihan|nakuha|marka|kasaysayan|performance|tignan|result|results|available|upcoming|anong)\b/i.test(question);
+  if (!isAccountQuestion) return null;
+  const lower = question.toLowerCase();
+  const lines = accountContext.split("\n").filter(Boolean);
+  let relevant = lines.filter(line => {
+    if (/\b(performance|evaluation|practice|result|score|marka|nakuha)\b/i.test(lower)) {
+      return /Own instructor evaluations|Own practice results|Own training feedback/i.test(line);
+    }
+    if (/\b(available|join|salihan|browse|upcoming|training|program|simulation|scenario)\b/i.test(lower)) {
+      return /Own training|Available public training|Available public simulation/i.test(line);
+    }
+    if (/\b(history|session|enrolled|joined|kasaysayan)\b/i.test(lower)) {
+      return /Own training sessions|Own household|Own training feedback/i.test(line);
+    }
+    return /Account scope|Own training sessions|Own instructor evaluations|Available public training|Available public simulation/i.test(line);
+  });
+  if (!relevant.length) relevant = lines;
+  const label = language === "fil"
+    ? "Narito ang impormasyon mula sa iyong sariling account:"
+    : "Here is information from your own account:";
+  return `${label}\n${relevant.join("\n")}`;
 }
 
 async function localEmergencyDirectoryAnswer(
@@ -582,14 +743,7 @@ Deno.serve(async request => {
     if (!question || question.length > 1000) {
       return jsonResponse(400, { error: "Enter a question of 1–1,000 characters." }, origin);
     }
-    const language: ChatLanguage | null = body.language === undefined || body.language === "en"
-      ? "en"
-      : body.language === "fil"
-        ? "fil"
-        : null;
-    if (!language) {
-      return jsonResponse(400, { error: "Choose English or Filipino as the response language." }, origin);
-    }
+    const language = detectChatLanguage(question);
     if (hasPersonalContactDetails(question)) {
       return jsonResponse(400, { error: "For privacy, remove email addresses and phone numbers before asking." }, origin);
     }
@@ -598,19 +752,27 @@ Deno.serve(async request => {
     if (localEmergencyDirectoryQuestion(question)) {
       return await localEmergencyDirectoryAnswer(question, service, origin, language);
     }
+    const accountContext = await buildOwnAccountContext(
+      profile,
+      userResult.user.id,
+      caller,
+      service,
+    );
     try {
       const answer = await generateText(
-        safetyInstruction(language),
-        question,
+        safetyInstruction(language, accountContext),
+        `${language === "fil" ? "Sagutin sa Filipino." : "Respond in English."}\nQuestion: ${question}`,
       );
       if (!answer) {
-        const fallback = generalPreparednessFallback(question, language);
+        const fallback = accountContextFallback(question, accountContext, language) ||
+          generalPreparednessFallback(question, language);
         return jsonResponse(200, { answer: fallback, source: "local-safety-guidance-fallback" }, origin);
       }
       return jsonResponse(200, { answer, source: "gemini" }, origin);
     } catch (error) {
       console.error("KABALIKAT AI chat request failed:", error);
-      const fallback = generalPreparednessFallback(question, language);
+      const fallback = accountContextFallback(question, accountContext, language) ||
+        generalPreparednessFallback(question, language);
       return jsonResponse(200, { answer: fallback, source: "local-safety-guidance-fallback" }, origin);
     }
   }
