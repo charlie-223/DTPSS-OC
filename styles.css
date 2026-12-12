@@ -897,9 +897,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .kabalikat-chat-body { min-height: 0; flex: 1 1 auto; display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; padding: 22px 15px 24px; }
 .kabalikat-chat-intro { margin: 0 0 13px; color: #556776; font-size: 12px; line-height: 1.55; }
-.kabalikat-chat-language { display: grid; gap: 6px; margin-bottom: 13px; }
-.kabalikat-chat-language label { color: #34495a; font-size: 11px; font-weight: 700; }
-.kabalikat-chat-language select { min-height: 38px; font-size: 12px; }
 .kabalikat-suggestions-title { margin: 0 0 8px; color: #435668; font-size: 11px; font-weight: 800; }
 .kabalikat-suggestions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin-bottom: 12px; }
 .kabalikat-suggestions.has-chat { display: none; }
@@ -1002,7 +999,6 @@ html[data-theme="dark"] .kabalikat-chat-panel { border-color: #344852; color: #d
 html[data-theme="dark"] .kabalikat-chat-header { background: linear-gradient(120deg, #153f73, #1b5d9e); }
 html[data-theme="dark"] .kabalikat-chat-intro,
 html[data-theme="dark"] .kabalikat-suggestions-title,
-html[data-theme="dark"] .kabalikat-chat-language label,
 html[data-theme="dark"] .kabalikat-chat-form label { color: #bdcbd2; }
 html[data-theme="dark"] .kabalikat-suggestion {
   border-color: #3a4d64;
