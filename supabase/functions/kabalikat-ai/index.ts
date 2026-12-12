@@ -181,7 +181,10 @@ async function generateText(systemInstruction: string, userPrompt: string) {
           ?.map((part: { text?: unknown }) => typeof part.text === "string" ? part.text : "")
           .join("") || "");
       const trimmedText = text.trim();
-      if (!trimmedText) throw new Error("Gemini returned an empty response.");
+      if (!trimmedText) {
+        console.error(`Gemini returned an empty ${useInteractionsApi ? "Interactions" : "generateContent"} response: ${JSON.stringify(result).slice(0, 1200)}`);
+        throw new Error("Gemini returned an empty response.");
+      }
       return trimmedText.slice(0, 4000);
     } catch (error) {
       if (error instanceof DOMException && error.name === "AbortError") {
