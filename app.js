@@ -454,6 +454,7 @@
     document.getElementById("workspace-label").textContent = workspaceLabels[profile.role];
     document.querySelector(".brand small").textContent = workspaceDescriptions[profile.role];
     const mainNav = document.querySelector(".main-nav");
+    document.querySelector("[data-admin-nav-separator]").classList.toggle("hidden", profile.role !== "admin");
     const residentNavigation = [
       ["my-household", "⌂", "Household Preparedness"],
       ["my-certificates", "✓", "My Certificates"]

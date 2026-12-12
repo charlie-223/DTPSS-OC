@@ -728,6 +728,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 }
 .nav-link { min-height: 43px; border-radius: 9px; }
 .nav-link.active { background: linear-gradient(100deg,#1e4c5c,#1b4052); box-shadow: inset 3px 0 #57c29d,0 4px 12px #071b271c; }
+.nav-section-separator { height: 1px; margin: 6px 9px 5px; background: #ffffff38; }
 .sidebar-bottom { padding-top: 17px; }
 .sidebar-bottom .text-button { width: 100%; min-height: 34px; margin-top: 13px; padding: 0 10px; border: 1px solid #ffffff18; border-radius: 7px; text-align: left; transition: background .15s,color .15s; }
 .sidebar-bottom .text-button:hover { color: #fff; background: #ffffff0c; }
@@ -2038,7 +2039,7 @@ body:has(#auth-shell:not(.hidden)) #landing-page.hidden {
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-  margin-top: 16px;
+  margin: 16px 19px 16px;
 }
 
 .resident-progress-track {
