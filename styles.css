@@ -2053,6 +2053,37 @@ body:has(#auth-shell:not(.hidden)) #landing-page.hidden {
   transition: width 180ms ease;
 }
 
+.resident-learning-panel-content {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  padding: 14px 19px 18px;
+}
+
+.resident-learning-panel-content > .resident-progress-track {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+
+.resident-learning-panel-content > p {
+  min-width: 0;
+  margin: 0;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.resident-learning-panel-content > .panel-note {
+  padding: 0;
+}
+
+.resident-learning-panel-content > .button {
+  justify-self: start;
+  max-width: 100%;
+  margin: 0;
+  white-space: normal;
+}
+
 .resident-learning-progress-panel {
   margin-bottom: 20px;
 }
@@ -2127,6 +2158,11 @@ html[data-theme="dark"] .resident-progress-track {
 }
 
 @media (max-width: 520px) {
+  .resident-learning-panel-content {
+    padding-right: 16px;
+    padding-left: 16px;
+  }
+
   .resident-quick-actions > .button {
     flex: 1 1 100%;
   }

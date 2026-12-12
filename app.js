@@ -2123,9 +2123,12 @@
         </article>
         <article class="panel resident-learning-panel">
           <div class="panel-header"><div><p class="eyebrow">LEARNING PROGRESS</p><h2>Safety guides</h2></div><strong>${lessonProgress.completedCount}/${lessonProgress.total}</strong></div>
-          <div class="resident-progress-track" role="progressbar" aria-label="Safety guide completion" aria-valuemin="0" aria-valuemax="${lessonProgress.total}" aria-valuenow="${lessonProgress.completedCount}" aria-valuetext="${lessonProgress.completedCount} of ${lessonProgress.total} guides completed"><span style="width:${lessonProgress.percent}%"></span></div>
-          <p>${lessonProgress.completedCount} of ${lessonProgress.total} guides completed</p><p class="panel-note">Next: ${escapeHTML(nextLessonTitle)}. Safety information remains available without prerequisites.</p>
-          <button class="button button-primary" data-navigate="browse-drills">${lessonProgress.nextLesson ? "Continue learning" : "Review safety guides"}</button>
+          <div class="resident-learning-panel-content">
+            <div class="resident-progress-track" role="progressbar" aria-label="Safety guide completion" aria-valuemin="0" aria-valuemax="${lessonProgress.total}" aria-valuenow="${lessonProgress.completedCount}" aria-valuetext="${lessonProgress.completedCount} of ${lessonProgress.total} guides completed"><span style="width:${lessonProgress.percent}%"></span></div>
+            <p>${lessonProgress.completedCount} of ${lessonProgress.total} guides completed</p>
+            <p class="panel-note">Next: ${escapeHTML(nextLessonTitle)}. Safety information remains available without prerequisites.</p>
+            <button class="button button-primary" data-navigate="browse-drills">${lessonProgress.nextLesson ? "Continue learning" : "Review safety guides"}</button>
+          </div>
         </article>
       </section>
       <section class="content-grid">
@@ -2738,8 +2741,10 @@
       <div class="callout"><span>ⓘ</span><span>Upcoming sessions and in-app announcements are listed below. Enable phone alerts from the notification bell; device permission and the municipal push service are required. Email reminders depend on the municipal Gmail setup.</span></div>
       <section class="panel resident-learning-progress-panel" aria-label="Safety guide progress">
         <div class="panel-header"><div><p class="eyebrow">YOUR PROGRESS</p><h2>Hazard-based safety guides</h2></div><strong>${lessonProgress.completedCount}/${lessonProgress.total}</strong></div>
-        <div class="resident-progress-track" role="progressbar" aria-label="Safety guide completion" aria-valuemin="0" aria-valuemax="${lessonProgress.total}" aria-valuenow="${lessonProgress.completedCount}" aria-valuetext="${lessonProgress.completedCount} of ${lessonProgress.total} guides completed"><span style="width:${lessonProgress.percent}%"></span></div>
-        <p>${lessonProgress.completedCount} of ${lessonProgress.total} guides marked complete. Supplementary materials may require completed guides; basic emergency safety information stays accessible.</p>
+        <div class="resident-learning-panel-content">
+          <div class="resident-progress-track" role="progressbar" aria-label="Safety guide completion" aria-valuemin="0" aria-valuemax="${lessonProgress.total}" aria-valuenow="${lessonProgress.completedCount}" aria-valuetext="${lessonProgress.completedCount} of ${lessonProgress.total} guides completed"><span style="width:${lessonProgress.percent}%"></span></div>
+          <p>${lessonProgress.completedCount} of ${lessonProgress.total} guides marked complete. Supplementary materials may require completed guides; basic emergency safety information stays accessible.</p>
+        </div>
       </section>
       <section class="learning-guide-grid" aria-label="Disaster safety lessons">
         <article class="learning-guide-card"><span class="badge badge-blue">Earthquake</span><h2>Drop, Cover, and Hold On</h2><p>Drop to your hands and knees, cover your head and neck beneath sturdy furniture if possible, and hold on until the shaking stops.</p><p class="resident-lesson-prerequisite">Prerequisite: none · always accessible</p><button class="button button-secondary" data-action="complete-resident-lesson" data-lesson-id="earthquake"${profile.completedLessons.includes("earthquake") ? " disabled aria-pressed=\"true\"" : " aria-pressed=\"false\""}>${profile.completedLessons.includes("earthquake") ? "Lesson completed" : "Mark lesson complete"}</button></article>
