@@ -108,6 +108,7 @@ async function generateText(systemInstruction: string, userPrompt: string) {
     models.indexOf(model) === index
   );
   let lastStatus = 0;
+  let lastDetail = "";
   for (const model of candidateModels) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 20_000);
@@ -130,7 +131,9 @@ async function generateText(systemInstruction: string, userPrompt: string) {
       );
       if (!response.ok) {
         lastStatus = response.status;
-        console.error(`Gemini model ${model} request failed with status: ${response.status}`);
+        const detail = await response.text();
+        lastDetail = detail.slice(0, 500);
+        console.error(`Gemini model ${model} request failed with status ${response.status}: ${lastDetail}`);
         continue;
       }
       const result = await response.json();
@@ -152,7 +155,7 @@ async function generateText(systemInstruction: string, userPrompt: string) {
     }
   }
   throw new Error(lastStatus
-    ? `The Gemini service returned HTTP ${lastStatus}.`
+    ? `The Gemini service returned HTTP ${lastStatus}${lastDetail ? `: ${lastDetail}` : "."}`
     : "No valid Gemini model is configured.");
 }
 
