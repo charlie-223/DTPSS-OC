@@ -1663,13 +1663,21 @@ body:has(#auth-shell:not(.hidden)) #landing-page.hidden {
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
+  overflow-x: hidden;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #ffffff66 transparent;
   padding: 24px 16px;
   color: #edf6f5;
   background: #102b3cad;
   -webkit-backdrop-filter: blur(5px);
   backdrop-filter: blur(5px);
 }
+
+.auth-shell:not(.hidden)::-webkit-scrollbar { width: 7px; }
+.auth-shell:not(.hidden)::-webkit-scrollbar-track { background: transparent; }
+.auth-shell:not(.hidden)::-webkit-scrollbar-thumb { border-radius: 999px; background: #ffffff55; }
 
 .auth-shell:not(.hidden)::before,
 .auth-shell:not(.hidden)::after {
@@ -1734,12 +1742,11 @@ body:has(#auth-shell:not(.hidden)) #landing-page.hidden {
 .auth-shell:not(.hidden) .auth-content {
   width: min(470px, 100%);
   min-height: 0;
-  max-height: calc(100dvh - 40px);
+  max-height: none;
   flex: 0 0 auto;
   display: block;
   margin: auto 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  overflow: visible;
   padding: 20px 0;
 }
 
