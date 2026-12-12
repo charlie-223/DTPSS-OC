@@ -1380,6 +1380,13 @@ tbody tr { transition: background-color .18s ease; }
 html[data-theme="dark"] { color-scheme: dark; }
 html[data-theme="dark"] body { color: #d6e0e6; background: #101a22; }
 html[data-theme="dark"] .landing-page { color: #d6e0e6; background: #101a22; }
+html[data-theme="dark"] .landing-header,
+html[data-theme="dark"] .landing-notice,
+html[data-theme="dark"] .landing-footer,
+html[data-theme="dark"] .app-shell .sidebar,
+html[data-theme="dark"] .admin-sidebar { background: #050505; }
+html[data-theme="dark"] .landing-page.is-active .landing-notice,
+html[data-theme="dark"] .auth-masthead .landing-notice { background-image: none; animation: none; }
 html[data-theme="dark"] .landing-hero {
   color: #f4fbfa;
   background-image: linear-gradient(105deg,#071d2df5 0%,#102b3cdb 48%,#12384da6 100%),url("cainta-login-background.jpg");
@@ -1447,7 +1454,8 @@ html[data-theme="dark"] .confirmation-notice .auth-description strong { color: #
 html[data-theme="dark"] #app-shell { color: #d6e0e6; background: #101a22; }
 html[data-theme="dark"] .main-area,
 html[data-theme="dark"] .page-content { background: #101a22; }
-html[data-theme="dark"] .topbar { border-color: #293943; background: #17242d; }
+html[data-theme="dark"] .topbar,
+html[data-theme="dark"] .admin-topbar { border-color: #293943; background: #050505; }
 html[data-theme="dark"] .breadcrumb,
 html[data-theme="dark"] .today-label { color: #9aabb6; }
 html[data-theme="dark"] .breadcrumb strong,
