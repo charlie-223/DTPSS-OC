@@ -101,6 +101,7 @@
   let signedOutCountdownTimer = null;
   let signedOutScreenActive = false;
   let authCardResizeAnimation = null;
+  let pageEnterAnimationTimer = null;
   let currentPage = "dashboard";
   let editingId = null;
   let pendingStaffOperationType = "";
@@ -1569,9 +1570,7 @@
     }
     const observer = new IntersectionObserver(entries => {
       entries.forEach(entry => {
-        if (!entry.isIntersecting) return;
-        entry.target.classList.add("is-visible");
-        observer.unobserve(entry.target);
+        entry.target.classList.toggle("is-visible", entry.isIntersecting);
       });
     }, { threshold: 0.12, rootMargin: "0px 0px -36px 0px" });
     revealTargets.forEach(target => {
@@ -1582,6 +1581,46 @@
       }
       observer.observe(target);
     });
+  }
+  function initializeWorkspaceScrollMotion() {
+    const pageContent = document.getElementById("page-content");
+    if (
+      !pageContent ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+      !("IntersectionObserver" in window) ||
+      !("MutationObserver" in window)
+    ) return;
+    const selector = ".page-heading, .stat-card, .panel, .toolbar, .callout, .action-card, .report-card, tbody tr";
+    const observedTargets = new Set();
+    const observer = new IntersectionObserver(entries => {
+      entries.forEach(entry => {
+        entry.target.classList.toggle("is-scroll-visible", entry.isIntersecting);
+      });
+    }, { threshold: 0.08, rootMargin: "0px 0px -24px 0px" });
+    const forEachRevealTarget = (node, callback) => {
+      if (!(node instanceof Element)) return;
+      if (node.matches(selector)) callback(node);
+      node.querySelectorAll(selector).forEach(callback);
+    };
+    const observeTarget = target => {
+      if (observedTargets.has(target)) return;
+      observedTargets.add(target);
+      target.classList.add("scroll-reveal-item");
+      observer.observe(target);
+    };
+    const unobserveTarget = target => {
+      if (!observedTargets.delete(target)) return;
+      observer.unobserve(target);
+      target.classList.remove("scroll-reveal-item", "is-scroll-visible");
+    };
+    const mutationObserver = new MutationObserver(records => {
+      records.forEach(record => {
+        record.removedNodes.forEach(node => forEachRevealTarget(node, unobserveTarget));
+        record.addedNodes.forEach(node => forEachRevealTarget(node, observeTarget));
+      });
+    });
+    mutationObserver.observe(pageContent, { childList: true, subtree: true });
+    forEachRevealTarget(pageContent, observeTarget);
   }
   function initializeMastheadScrollAnimation() {
     const masthead = document.querySelector(".landing-masthead");
@@ -3681,9 +3720,14 @@
     if (currentPage === "users") renderUsers();
     if (currentPage === "notifications") renderNotificationsPage();
     if (currentPage === "dashboard" && currentProfile?.role === "admin" && !workspaceOffline && navigator.onLine) loadAdminDashboard();
+    if (pageEnterAnimationTimer !== null) window.clearTimeout(pageEnterAnimationTimer);
     content.classList.remove("is-entering");
     void content.offsetWidth;
     content.classList.add("is-entering");
+    pageEnterAnimationTimer = window.setTimeout(() => {
+      content.classList.remove("is-entering");
+      pageEnterAnimationTimer = null;
+    }, 700);
     updateKabalikatWidgetVisibility();
   }
   const commonStatus = (values = ["Scheduled", "Completed", "Cancelled"]) => ({ label: "Status", type: "select", options: values, required: true });
@@ -5690,6 +5734,7 @@
       if (control.dataset.view === "landing") showLanding();
     });
   });
+  initializeWorkspaceScrollMotion();
   initializeLandingMotion();
   initializeMastheadScrollAnimation();
   window.addEventListener("offline", () => {
