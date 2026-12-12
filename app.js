@@ -1441,7 +1441,7 @@
     if (!password || !confirmation || !feedback) return;
     const hasConfirmation = Boolean(confirmation.value);
     const matches = hasConfirmation && password.value === confirmation.value;
-    feedback.textContent = !hasConfirmation ? "" : matches ? "Passwords match." : "Passwords do not match.";
+    feedback.textContent = !hasConfirmation ? "" : matches ? "Password Matched" : "Passwords do not match.";
     feedback.classList.toggle("is-success", matches);
     feedback.classList.toggle("is-error", hasConfirmation && !matches);
     confirmation.setAttribute("aria-invalid", String(hasConfirmation && !matches));
