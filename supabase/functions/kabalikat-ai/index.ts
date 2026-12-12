@@ -144,7 +144,12 @@ async function generateText(systemInstruction: string, userPrompt: string) {
           model,
           input: userPrompt,
           system_instruction: systemInstruction,
-          generation_config: { temperature: 0.2, max_output_tokens: 512 },
+          generation_config: {
+            temperature: 0.2,
+            max_output_tokens: 2048,
+            thinking_level: "minimal",
+            thinking_summaries: "none",
+          },
         }
         : {
           systemInstruction: { parts: [{ text: systemInstruction }] },
