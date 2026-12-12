@@ -153,8 +153,8 @@ button { cursor: pointer; }
 .landing-notice-ticker { min-width: 0; flex: 1 1 auto; overflow: hidden; }
 .landing-notice-track { width: max-content; display: flex; animation: landing-ticker-scroll 28s linear infinite; }
 .landing-notice-group { flex: 0 0 auto; display: flex; align-items: center; gap: 18px; padding-right: 56px; white-space: nowrap; }
-.landing-notice-group > a { flex: 0 0 auto; color: #fff; font-weight: 700; text-decoration: none; }
-.landing-notice-group > a:hover { text-decoration: underline; }
+.landing-notice-link { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; padding-left: 14px; border-left: 1px solid #ffffff50; color: #fff; font-weight: 700; text-decoration: none; white-space: nowrap; }
+.landing-notice-link:hover { text-decoration: underline; }
 .landing-notice-ticker:hover .landing-notice-track, .landing-notice-ticker:focus-within .landing-notice-track { animation-play-state: paused; }
 .landing-hero { min-height: min(670px,calc(100svh - 78px)); position: relative; display: flex; align-items: center; overflow: hidden; padding: 72px clamp(22px,10vw,150px); color: #f4fbfa; background-color: #102b3c; background-image: linear-gradient(105deg,#102b3cef 0%,#102b3cbf 48%,#12384d66 100%),url("cainta-login-background.jpg"); background-position: center,center 48%; background-size: cover; }
 .landing-hero::after { position: absolute; right: -95px; bottom: -260px; width: 560px; aspect-ratio: 1; border: 1px solid #ffffff20; border-radius: 50%; box-shadow: 0 0 0 45px #ffffff08,0 0 0 90px #ffffff06; content: ""; pointer-events: none; }
@@ -218,8 +218,10 @@ button { cursor: pointer; }
 .landing-footer-detail strong { font-weight: 700; }
 .landing-footer-facebook { display: flex; align-items: center; gap: 12px; color: #fff; font-weight: 700; }
 .landing-footer-facebook > span:first-child { width: 31px; height: 31px; display: grid; place-items: center; border-radius: 50%; color: #171caa; background: #fff; font: 800 23px Arial,sans-serif; }
-.landing-footer-map { height: 166px; overflow: hidden; background: #fff; }
+.landing-footer-map { height: 166px; position: relative; overflow: hidden; background: #fff; }
 .landing-footer-map iframe { width: 100%; height: 100%; border: 0; }
+.landing-footer .landing-footer-map-link { position: absolute; right: 10px; bottom: 10px; z-index: 1; padding: 7px 10px; border-radius: 6px; color: #fff; background: #171caa; box-shadow: 0 2px 8px #0004; font-size: 10px; text-decoration: none; }
+.landing-footer .landing-footer-map-link:focus-visible { outline: 3px solid #7ad5b8; outline-offset: 2px; }
 .landing-footer a { color: #fff; text-decoration: underline; text-underline-offset: 3px; }
 .landing-footer a:hover { text-decoration-thickness: 2px; }
 .landing-footer-brand, .landing-footer-facebook { text-decoration: none !important; }
@@ -243,6 +245,7 @@ button { cursor: pointer; }
   .landing-module, .landing-section-heading, .landing-news-copy, .landing-news-card, .landing-cta { opacity: 1; transform: none; }
   .landing-notice { flex-wrap: wrap; }
   .landing-notice-ticker { flex-basis: 100%; overflow: visible; }
+  .landing-notice-link { margin-left: auto; }
   .landing-notice-track { width: 100%; display: block; transform: none !important; animation: none !important; }
   .landing-notice-group { flex-wrap: wrap; white-space: normal; }
   .landing-notice-group[aria-hidden="true"] { display: none; }
@@ -1119,6 +1122,7 @@ tbody tr { transition: background-color .18s ease; }
   .landing-nav > a { display: none; }
   .landing-nav .button { min-height: 36px; padding: 0 11px; font-size: 10px; }
   .landing-notice { min-height: 34px; gap: 10px; padding: 6px 12px; font-size: 9px; line-height: 1.4; }
+  .landing-notice-link { gap: 3px; padding-left: 7px; font-size: 8px; }
   .landing-masthead.is-compact .landing-header-inner { min-height: 58px; gap: 7px; padding: 5px 10px; }
   .landing-masthead.is-compact .municipal-emblem { width: 42px; }
   .landing-masthead.is-compact .municipal-header-copy h1 { font-size: .92rem; }
@@ -1127,6 +1131,7 @@ tbody tr { transition: background-color .18s ease; }
   .landing-masthead.is-compact .landing-notice { min-height: 30px; padding: 4px 10px; }
   .landing-masthead.is-compact .landing-notice-label { font-size: 7px; }
   .landing-masthead.is-compact .landing-notice-ticker { font-size: 8px; }
+  .landing-masthead.is-compact .landing-notice-link { padding-left: 5px; font-size: 7px; }
   .landing-notice-group { gap: 10px; padding-right: 38px; }
   .landing-brand .brand-logo { width: 40px; height: 40px; }
   .landing-brand strong { font-size: 16px; }
@@ -1301,6 +1306,15 @@ tbody tr { transition: background-color .18s ease; }
 html[data-theme="dark"] { color-scheme: dark; }
 html[data-theme="dark"] body { color: #d6e0e6; background: #101a22; }
 html[data-theme="dark"] .landing-page { color: #d6e0e6; background: #101a22; }
+html[data-theme="dark"] .landing-hero {
+  color: #f4fbfa;
+  background-image: linear-gradient(105deg,#071d2df5 0%,#102b3cdb 48%,#12384da6 100%),url("cainta-login-background.jpg");
+}
+html[data-theme="dark"] .landing-eyebrow { color: #d0f0e5; }
+html[data-theme="dark"] .landing-hero h1 { color: #f8fbff; }
+html[data-theme="dark"] .landing-hero h1 span { color: #88e2c5; }
+html[data-theme="dark"] .landing-intro,
+html[data-theme="dark"] .landing-access-note { color: #e0eaef; }
 html[data-theme="dark"] .landing-modules,
 html[data-theme="dark"] .landing-news { color: #d6e0e6; background: #101a22; }
 html[data-theme="dark"] .landing-section-heading h2,
