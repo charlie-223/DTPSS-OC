@@ -7,7 +7,7 @@
   const LOGIN_MAX_ATTEMPTS = 5;
   const LOGIN_LOCK_DURATION_MS = 60_000;
   const LOGIN_ATTEMPT_WINDOW_MS = 15 * 60_000;
-  const WORKSPACE_IDLE_TIMEOUT_MS = 10 * 60_000;
+  const WORKSPACE_IDLE_TIMEOUT_MS = 5 * 60_000;
   const WORKSPACE_IDLE_WARNING_MS = 60_000;
   const DEFAULT_CONFIG = Object.freeze({
     url: "https://sybjlkqrrkhxbfdumxuh.supabase.co",
@@ -1359,7 +1359,8 @@
     idleTimeoutSignOutButton.disabled = false;
     idleTimeoutSignOutButton.textContent = "Sign out";
     workspaceIdleDeadline = Date.now() + WORKSPACE_IDLE_TIMEOUT_MS;
-    workspaceIdleTimer = window.setTimeout(showWorkspaceIdleWarning, WORKSPACE_IDLE_TIMEOUT_MS);
+    const warningDelay = Math.max(0, WORKSPACE_IDLE_TIMEOUT_MS - WORKSPACE_IDLE_WARNING_MS);
+    workspaceIdleTimer = window.setTimeout(showWorkspaceIdleWarning, warningDelay);
   }
   function startWorkspaceIdleTimeout() {
     stopWorkspaceIdleTimeout();

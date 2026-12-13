@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE_NAME = "one-cainta-shell-v46";
+const CACHE_NAME = "one-cainta-shell-v47";
 const APP_SHELL = [
   "./",
   "./index.html",
