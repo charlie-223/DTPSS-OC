@@ -10,10 +10,15 @@
     <script>
       try {
         const savedTheme = localStorage.getItem("one-cainta-theme");
-        document.documentElement.dataset.theme = savedTheme === "dark" ? "dark" : "light";
+        const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+        document.documentElement.dataset.theme = savedTheme === "dark" || savedTheme === "light"
+          ? savedTheme
+          : prefersDark ? "dark" : "light";
       } catch (error) {
         console.error("Unable to restore the color theme preference:", error);
-        document.documentElement.dataset.theme = "light";
+        document.documentElement.dataset.theme = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
+          ? "dark"
+          : "light";
       }
     </script>
   </head>
@@ -58,7 +63,7 @@
         <article class="legal-content">
           <p class="eyebrow legal-kicker">ONE CAINTA</p>
           <h1>Terms and Conditions</h1>
-          <p class="legal-updated">Last updated: October 24, 2026</p>
+          <p class="legal-updated">Last updated: December 14, 2026</p>
 
           <div class="legal-note">
             These Terms and Conditions govern the use of the One Cainta Disaster Preparedness Training and Simulation System (the “System”), including the public landing page, authentication portal, and authorized user workspace.
@@ -72,13 +77,14 @@
 
           <section>
             <h2>2. Purpose of the System</h2>
-            <p>The System is designed to support disaster preparedness planning, training programs, simulation scenarios, participant management, performance evaluations, and drill reporting for authorized personnel and stakeholders of the Municipality of Cainta and related community resilience activities.</p>
-            <p>Users may access the System in different roles, including User, Admin, and Super Admin, depending on authorization and assignment by the municipality or system administrator.</p>
+            <p>The System provides public preparedness information and supports training programs, practice simulations, participant applications, evaluations, and drill reporting related to community preparedness.</p>
+            <p>Registered accounts may be assigned one of these roles: Resident, Guest / Non-Resident, Staff / Instructor, or Admin. Workspace access and available features depend on the assigned role. Accounts awaiting review do not receive Resident or Guest workspace access.</p>
+            <p>Simulations are training exercises only. They are not emergency alerts, official instructions, or a substitute for current directions from the Municipality of Cainta or emergency services.</p>
           </section>
 
           <section>
             <h2>3. Authorized Use</h2>
-            <p>You agree to use the System only for lawful, official, and authorized purposes connected with disaster preparedness, training, simulation, and municipal operations.</p>
+            <p>You agree to use public information and any authorized workspace only for their intended preparedness, training, simulation, and community participation purposes, and in compliance with applicable law and these Terms.</p>
             <p>You must not:</p>
             <ul>
               <li>Use the System for unlawful, fraudulent, abusive, or harmful activities.</li>
@@ -91,16 +97,17 @@
 
           <section>
             <h2>4. Account Registration and Responsibility</h2>
-            <p>Access to the System is granted only to authorized users. Registration, account activation, and role assignment may require review, approval, or invitation by the municipality or designated administrator.</p>
+            <p>Self-registration requires email confirmation. After confirmation, an authorized Admin reviews the registration and assigns Resident or Guest / Non-Resident access. Confirming an email does not itself verify residency or approve workspace access. While residency is under review, the account remains Pending Verification; a name alone or a missing match is not sufficient to classify someone as a Guest.</p>
+            <p>Staff / Instructor and Admin access requires an authorized invitation or role assignment. Do not attempt to obtain a role or access level that has not been assigned to you.</p>
             <p>You are responsible for the accuracy of the information you provide and for maintaining the confidentiality of your account. You are solely responsible for all actions taken through your account.</p>
             <p>The Municipality may suspend, restrict, or terminate access at any time for security, operational, policy, or legal reasons.</p>
           </section>
 
           <section>
             <h2>5. Data Privacy and Protection</h2>
-            <p>The System may process personal information, including names, contact information, affiliations, emergency contacts, and training-related records needed to support municipal planning and preparedness work.</p>
-            <p>By using the System, you agree that information may be stored, processed, and accessed in accordance with applicable Philippine data privacy and public service requirements, and in line with the municipality’s official functions.</p>
-            <p>Access to records is limited to authorized personnel based on role-based permissions. However, no system is completely immune to risk, and the municipality cannot guarantee absolute protection against unauthorized access, misuse, or technical failures.</p>
+            <p>The System handles account details and information entered for its features, which may include names, email addresses, contact details, program applications, attendance, evaluations, and preparedness records. Information is used to provide and administer the System’s features.</p>
+            <p>Access to records is restricted according to account roles. Do not upload government identification or publish resident lists through the System. For details about personal-data handling, including applicable rights and official privacy contacts, read the <a href="https://www.cainta.gov.ph/privacy-policy" target="_blank" rel="noopener noreferrer">Municipality of Cainta Privacy Policy</a>.</p>
+            <p>No online service can guarantee absolute security or uninterrupted availability.</p>
           </section>
 
           <section>
@@ -216,7 +223,10 @@
           return null;
         }
       })();
-      const currentTheme = savedTheme === "dark" ? "dark" : "light";
+      const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      const currentTheme = savedTheme === "dark" || savedTheme === "light"
+        ? savedTheme
+        : prefersDark ? "dark" : "light";
       document.documentElement.dataset.theme = currentTheme;
       updateThemeToggleIcons(currentTheme);
     </script>
