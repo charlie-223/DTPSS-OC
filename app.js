@@ -1621,6 +1621,12 @@
     const host = document.getElementById("auth-feedback");
     if (host) host.innerHTML = `<p class="auth-message${success ? " success" : ""}">${escapeHTML(message)}</p>`;
   }
+  function showUnconfirmedEmailFeedback(email) {
+    pendingConfirmationEmail = email;
+    const host = document.getElementById("auth-feedback");
+    if (!host) return;
+    host.innerHTML = `<p class="auth-message" role="alert">Your email is not confirmed yet. Open the newest confirmation link in your inbox, or request a fresh one below.</p><button class="text-button" type="button" data-auth-action="resend-confirmation">Resend confirmation email</button>`;
+  }
   function loginAttemptStorageKey(email) {
     return `${LOGIN_ATTEMPT_KEY_PREFIX}${encodeURIComponent(email)}`;
   }
@@ -2148,14 +2154,16 @@
 
     pendingConfirmationEmail = email;
     authMode = "account-created";
-    const { error: signOutError } = await supabaseClient.auth.signOut();
+    const { error: signOutError } = await supabaseClient.auth.signOut({ scope: "local" });
+    const successMessage = "You are now registered. Your email is confirmed. Please wait while an authorized Admin verifies whether you qualify as a Resident or Guest / Non-Resident.";
+    window.history.replaceState(null, "", window.location.pathname);
+    authMode = "login";
     if (signOutError) {
       console.error("Unable to end the temporary signup confirmation session:", signOutError);
-      renderAuth("Your account was created, but the temporary confirmation session could not be cleared. Please sign in again after refreshing this page.", true);
+      renderAuth(`${successMessage} Refresh this page before signing in.`, true);
       return;
     }
-    window.history.replaceState(null, "", window.location.pathname);
-    renderAuth();
+    renderAuth(successMessage, true);
   }
   async function startWorkspace(session) {
     currentSession = session;
@@ -6080,6 +6088,11 @@
       } catch (error) {
         console.error("Password sign-in failed:", error);
         submitButton.disabled = false;
+        if (error?.code === "email_not_confirmed" ||
+            (typeof error?.message === "string" && /email not confirmed/i.test(error.message))) {
+          showUnconfirmedEmailFeedback(email);
+          return;
+        }
         authMessage(error.message || "Sign-in could not be completed. Check your email and password.");
       } finally {
         hidePageLoader();
