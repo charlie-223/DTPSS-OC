@@ -337,6 +337,8 @@ button { cursor: pointer; }
 .confirmation-notice h1 { margin: 0 0 12px; color: #111827; font: 800 clamp(22px,2.5vw,28px)/1.2 Manrope,"Segoe UI",sans-serif; letter-spacing: -.03em; }
 .confirmation-notice .auth-description { margin: 0; overflow-wrap: anywhere; }
 .confirmation-notice .auth-description strong { color: #344659; }
+.confirmation-actions { display: flex; justify-content: center; margin: 0 0 4px; }
+.confirmation-actions .button { min-width: 220px; }
 .account-created-notice { margin-bottom: 24px; }
 .account-created-icon { width: 58px; height: 58px; display: grid; place-items: center; margin: 0 auto 17px; border: 1px solid #bce6d1; border-radius: 50%; color: #18845d; background: #eaf8f0; box-shadow: 0 0 0 7px #eaf8f055; font-size: 29px; font-weight: 700; }
 .account-created-notice .eyebrow { color: #18845d; }
