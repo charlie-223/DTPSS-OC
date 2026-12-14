@@ -18,8 +18,6 @@ verify_jwt = false
 [functions.delete-account]
 verify_jwt = true
 
-[functions.check-account]
-verify_jwt = false
 
 [functions.send-guest-certificate]
 verify_jwt = true
