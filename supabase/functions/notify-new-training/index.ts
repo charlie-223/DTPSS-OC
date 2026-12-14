@@ -63,6 +63,7 @@ Deno.serve(async request => {
   const configuredOrigin = (Deno.env.get("APP_ORIGIN") ?? "").replace(/\/+$/, "");
   const allowedOrigins = new Set([
     configuredOrigin,
+    "https://dtpss-oc.vercel.app",
     "http://localhost:8080",
     "http://127.0.0.1:8080",
     "http://localhost:5500",
@@ -176,7 +177,7 @@ Deno.serve(async request => {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        raw: emailMessage(gmailSender, recipient, notification.title, notification.message, configuredOrigin),
+        raw: emailMessage(gmailSender, recipient, notification.title, notification.message, origin),
       }),
     });
     if (!gmailResponse.ok) {

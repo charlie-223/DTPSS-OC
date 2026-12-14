@@ -18,6 +18,7 @@ Deno.serve(async (request: Request) => {
   const configuredOrigin = (Deno.env.get("APP_ORIGIN") ?? "").replace(/\/+$/, "");
   const allowedOrigins = new Set([
     configuredOrigin,
+    "https://dtpss-oc.vercel.app",
     "http://localhost:8080",
     "http://127.0.0.1:8080",
     "http://localhost:5500",
@@ -77,7 +78,7 @@ Deno.serve(async (request: Request) => {
   });
   const { data: invitation, error: inviteError } = await adminClient.auth.admin.inviteUserByEmail(email, {
     data: { full_name: fullName },
-    redirectTo: configuredOrigin || undefined,
+    redirectTo: origin,
   });
   if (inviteError || !invitation.user) {
     const message = inviteError?.message ?? "The invitation did not return an account.";

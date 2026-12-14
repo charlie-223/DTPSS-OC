@@ -72,6 +72,7 @@ Deno.serve(async request => {
   const configuredOrigin = (Deno.env.get("APP_ORIGIN") ?? "").replace(/\/+$/, "");
   const allowedOrigins = new Set([
     configuredOrigin,
+    "https://dtpss-oc.vercel.app",
     "http://localhost:8080",
     "http://127.0.0.1:8080",
     "http://localhost:5500",
@@ -177,7 +178,7 @@ Deno.serve(async request => {
         certificate.full_name,
         program.payload.title,
         verificationCode,
-        configuredOrigin || origin,
+        origin,
       ),
     }),
   });
