@@ -676,7 +676,7 @@ Deno.serve(async request => {
   const configuredOrigin = (Deno.env.get("APP_ORIGIN") ?? "").replace(/\/+$/, "");
   const allowedOrigins = new Set([
     configuredOrigin,
-    "https://polite-salamander-82ba90.netlify.app",
+    "https://one-cainta-dptss.netlify.app",
     "http://localhost:8080",
     "http://127.0.0.1:8080",
     "http://localhost:5500",
