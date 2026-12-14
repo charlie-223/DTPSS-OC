@@ -60,7 +60,7 @@ Deno.serve(async (request: Request) => {
   }
   const requestedRole = typeof body.role === "string" ? body.role : "";
   if (action === "update-role" &&
-      !["pending", "user", "staff", "admin"].includes(requestedRole)) {
+      !["pending", "user", "guest", "staff", "admin"].includes(requestedRole)) {
     return jsonResponse(400, { error: "Choose a valid workspace role." }, origin);
   }
 

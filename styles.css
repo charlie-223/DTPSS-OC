@@ -2772,3 +2772,50 @@ html[data-theme="dark"] .admin-resource-form {
     padding: 12px;
   }
 }
+
+.guest-certificate-list,
+.guest-participation-list {
+  display: grid;
+  gap: 16px;
+}
+
+.guest-certificate-verification-code {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin: 18px 0;
+}
+
+.guest-certificate-qr {
+  display: grid;
+  width: 168px;
+  min-height: 168px;
+  place-items: center;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.guest-certificate-qr img {
+  display: block;
+  width: 148px;
+  height: 148px;
+}
+
+.guest-simulation-form {
+  display: grid;
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.guest-simulation-form .simulation-procedure-order ol {
+  display: grid;
+  gap: 8px;
+}
+
+.guest-simulation-form .simulation-procedure-order .button {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+}

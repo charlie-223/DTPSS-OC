@@ -1,12 +1,13 @@
 "use strict";
 
-const CACHE_NAME = "one-cainta-shell-v47";
+const CACHE_NAME = "one-cainta-shell-v48";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./styles.css",
   "./app.js",
   "./vendor/supabase.js",
+  "./vendor/qrcode-generator.js",
   "./pwa.js",
   "./manifest.webmanifest",
   "./terms-and-conditions.html",

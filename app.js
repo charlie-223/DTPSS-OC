@@ -13,7 +13,7 @@
     url: "https://sybjlkqrrkhxbfdumxuh.supabase.co",
     anonKey: "sb_publishable_fhHfvg4dZ0eRtRzP6ERG4Q_S95kzFkT"
   });
-  const AUTH_REDIRECT_URL = "https://polite-salamander-82ba90.netlify.app/";
+  const AUTH_REDIRECT_URL = `${window.location.origin}/`;
   const SIGNUP_CONFIRMATION_REDIRECT_URL = AUTH_REDIRECT_URL;
   const pageTitles = {
     dashboard: "Dashboard",
@@ -30,9 +30,23 @@
     "my-performance": "My Performance",
     "browse-drills": "Learning & Simulation",
     "my-household": "Household Preparedness",
-    "my-certificates": "My Certificates"
+    "my-certificates": "My Certificates",
+    "guest-programs": "Programs & Applications",
+    "guest-learning": "Learning Materials",
+    "guest-simulations": "Simulation Drills",
+    "guest-participation": "My Participation",
+    "guest-certificates": "Guest Certificates",
+    "guest-feedback": "Feedback & Evaluation"
   };
   const userPortalPages = ["my-sessions", "my-performance", "browse-drills", "my-household", "my-certificates"];
+  const guestPortalPages = [
+    "guest-programs",
+    "guest-learning",
+    "guest-simulations",
+    "guest-participation",
+    "guest-certificates",
+    "guest-feedback"
+  ];
   const householdChecklistItems = [
     ["water", "Drinking water for each household member"],
     ["food", "Ready-to-eat food and a manual can opener"],
@@ -46,6 +60,13 @@
     ["needs", "Special-needs supplies and assistance plan prepared"]
   ];
   const residentLessonIds = ["earthquake", "fire", "flood-typhoon"];
+  const guestLessonIds = ["flood", "fire", "earthquake", "typhoon"];
+  const guestLessons = [
+    { id: "flood", title: "Flood safety", hazard: "Baha", description: "Follow official warnings and evacuation instructions. Move to higher ground using a safe route; never walk, swim, or drive through floodwater. Keep away from downed power lines." },
+    { id: "fire", title: "Fire safety", hazard: "Sunog", description: "Alert others and evacuate using the nearest safe exit. Stay low under smoke, do not use elevators, and call emergency responders from a safe location. Use an extinguisher only if trained and you have a clear exit." },
+    { id: "earthquake", title: "Earthquake preparedness", hazard: "Lindol", description: "During shaking, Drop, Cover, and Hold On. Protect your head and neck; stay away from glass. After shaking stops, follow official instructions and use designated evacuation routes." },
+    { id: "typhoon", title: "Typhoon preparedness", hazard: "Bagyo", description: "Monitor official weather advisories, prepare essential supplies, and evacuate when instructed. Stay indoors away from windows during severe winds; avoid floodwater and coastal hazard areas." }
+  ];
   const residentStatusOptions = ["Safe", "Needs Assistance", "Evacuated"];
 
   const demoData = {
@@ -78,7 +99,12 @@
     trainingFeedback: [],
     residentHouseholds: [],
     residentCheckins: [],
-    staffActivities: []
+    staffActivities: [],
+    guestApplications: [],
+    guestLearningProgress: [],
+    guestDrillResults: [],
+    guestFeedback: [],
+    guestCertificates: []
   };
 
   let data = emptyData();
@@ -286,6 +312,7 @@
   const canManageWorkspace = () => currentProfile?.role === "admin";
   const canManageAssignedPrograms = () => currentProfile?.role === "staff";
   const isResident = () => currentProfile?.role === "user";
+  const isGuest = () => currentProfile?.role === "guest";
   const residentHousehold = () => data.residentHouseholds.find(item => item.id === currentProfile?.id) || null;
   const residentCheckin = () => data.residentCheckins.find(item => item.id === currentProfile?.id) || null;
   const canEditRecord = (collection, record) => canManageWorkspace() ||
@@ -424,12 +451,15 @@
     change.local?.id === currentProfile.id &&
     change.local?.userId === currentProfile.id &&
     (!change.before || change.before.userId === currentProfile.id);
-  const roleLabel = role => ({ user: "Resident", staff: "Staff / Instructor", admin: "Admin" })[role] || "Pending";
+  const roleLabel = role => ({ pending: "Pending Verification", user: "Resident", guest: "Guest / Non-Resident", staff: "Staff / Instructor", admin: "Admin" })[role] || "Pending Verification";
   const normalizeProfile = profile => profile?.role === "super_admin" ? { ...profile, role: "admin" } : profile;
   function allowedPagesForRole(role) {
     if (role === "user") return ["dashboard", ...userPortalPages, "notifications"];
+    if (role === "guest") return ["dashboard", ...guestPortalPages, "notifications"];
     if (role === "staff") return ["dashboard", "programs", "scenarios", "participants", "evaluations", "reports", "notifications"];
-    if (role === "admin") return Object.keys(pageTitles).filter(page => !userPortalPages.includes(page));
+    if (role === "admin") return Object.keys(pageTitles).filter(page =>
+      !userPortalPages.includes(page) && !guestPortalPages.includes(page)
+    );
     return [];
   }
   function pageFromLocation(role) {
@@ -438,19 +468,23 @@
   }
   function applyWorkspaceRole(profile) {
     const isCommunityUser = profile.role === "user";
+    const isGuestParticipant = profile.role === "guest";
     const workspaceLabels = {
       user: "RESIDENT PORTAL",
+      guest: "GUEST PARTICIPANT PORTAL",
       staff: "INSTRUCTOR WORKSPACE",
       admin: "ADMIN WORKSPACE",
     };
     const workspaceDescriptions = {
       user: "Resident preparedness",
+      guest: "Guest participant access",
       staff: "Assigned training programs",
       admin: "Preparedness operations",
     };
     const allowedPages = allowedPagesForRole(profile.role);
     const appShell = document.getElementById("app-shell");
     appShell.classList.toggle("user-portal", isCommunityUser);
+    appShell.classList.toggle("guest-portal", isGuestParticipant);
     appShell.dataset.workspaceRole = profile.role;
     document.getElementById("workspace-label").textContent = workspaceLabels[profile.role];
     document.querySelector(".brand small").textContent = workspaceDescriptions[profile.role];
@@ -469,6 +503,23 @@
       button.innerHTML = `<span class="nav-icon">${icon}</span><span class="nav-label">${label}</span>`;
       mainNav.append(button);
     });
+    const guestNavigation = [
+      ["guest-programs", "▤", "Programs & Applications"],
+      ["guest-learning", "▣", "Learning Materials"],
+      ["guest-simulations", "◈", "Simulation Drills"],
+      ["guest-participation", "◷", "My Participation"],
+      ["guest-certificates", "▧", "Certificates"],
+      ["guest-feedback", "☆", "Feedback"]
+    ];
+    guestNavigation.forEach(([page, icon, label]) => {
+      if (mainNav.querySelector(`[data-page="${page}"]`)) return;
+      const button = document.createElement("button");
+      button.className = "nav-link hidden";
+      button.dataset.page = page;
+      button.dataset.guestPortalPage = "";
+      button.innerHTML = `<span class="nav-icon">${icon}</span><span class="nav-label">${label}</span>`;
+      mainNav.append(button);
+    });
     mainNav.setAttribute("aria-label", `${roleLabel(profile.role)} workspace navigation`);
     const userNavLabels = {
       dashboard: "My Dashboard",
@@ -483,14 +534,25 @@
       evaluations: "Instructor Reviews",
       reports: "Field Reports & AAR"
     };
+    const guestNavLabels = {
+      dashboard: "Guest Dashboard",
+      "guest-programs": "Programs & Applications",
+      "guest-learning": "Learning Materials",
+      "guest-simulations": "Simulation Drills",
+      "guest-participation": "My Participation",
+      "guest-certificates": "Guest Certificates",
+      "guest-feedback": "Feedback & Evaluation"
+    };
     document.querySelectorAll(".nav-link").forEach(button => {
       const page = button.dataset.page;
       button.classList.toggle("hidden", !allowedPages.includes(page) || (page === "users" && workspaceOffline));
       button.querySelector(".nav-label").textContent = isCommunityUser
         ? (userNavLabels[page] || pageTitles[page])
-        : profile.role === "staff" ? (staffNavLabels[page] || pageTitles[page]) : pageTitles[page];
+        : isGuestParticipant
+          ? (guestNavLabels[page] || pageTitles[page])
+          : profile.role === "staff" ? (staffNavLabels[page] || pageTitles[page]) : pageTitles[page];
     });
-    document.getElementById("user-identity").innerHTML = `<strong>${escapeHTML(profile.full_name || profile.email)}</strong><small>${roleLabel(profile.role)}${isCommunityUser ? " · Cainta resident account" : ""}</small>`;
+    document.getElementById("user-identity").innerHTML = `<strong>${escapeHTML(profile.full_name || profile.email)}</strong><small>${roleLabel(profile.role)}${isCommunityUser ? " · Cainta resident account" : isGuestParticipant ? " · Limited access" : ""}</small>`;
     document.getElementById("user-avatar").textContent = workspaceInitials(profile);
     document.getElementById("user-avatar").setAttribute("aria-label", `Account menu for ${profile.full_name || profile.email}`);
   }
@@ -709,6 +771,9 @@
       });
       const assignedParticipantIds = new Set(assignedParticipants.map(person => person.id));
       const assignedScenarioIds = new Set(assignedPrograms.map(program => program.scenarioId).filter(Boolean));
+      const assignedGuestUserIds = new Set(workspaceData.guestApplications
+        .filter(application => application.status === "approved" && assignedProgramIds.has(application.programId))
+        .map(application => application.userId));
       return {
         ...emptyData(),
         programs: assignedPrograms,
@@ -720,8 +785,49 @@
         trainingFeedback: workspaceData.trainingFeedback.filter(feedback =>
           assignedProgramIds.has(feedback.programId) && assignedParticipantIds.has(feedback.participantId)
         ),
+        guestApplications: workspaceData.guestApplications.filter(application => assignedProgramIds.has(application.programId)),
+        guestLearningProgress: workspaceData.guestLearningProgress.filter(progress => assignedGuestUserIds.has(progress.userId)),
+        guestDrillResults: workspaceData.guestDrillResults.filter(result => assignedProgramIds.has(result.programId)),
+        guestFeedback: workspaceData.guestFeedback.filter(feedback => assignedProgramIds.has(feedback.programId)),
+        guestCertificates: workspaceData.guestCertificates.filter(certificate => assignedProgramIds.has(certificate.programId)),
         materials: workspaceData.materials.filter(material => material.published),
         staffActivities: workspaceData.staffActivities.filter(activity => activity.instructorId === profile.id)
+      };
+    }
+    if (profile.role === "guest") {
+      const applications = workspaceData.guestApplications.filter(application => application.userId === profile.id);
+      const approvedProgramIds = new Set(applications
+        .filter(application => application.status === "approved")
+        .map(application => application.programId));
+      const ownParticipants = workspaceData.participants.filter(person => person.userId === profile.id);
+      const ownParticipantIds = new Set(ownParticipants.map(person => person.id));
+      const eligiblePrograms = workspaceData.programs.filter(program =>
+        program.guestAccess === true &&
+        ((program.status === "Scheduled" && program.date >= todayDate()) ||
+          applications.some(application => application.programId === program.id))
+      );
+      const eligibleProgramIds = new Set(eligiblePrograms.map(program => program.id));
+      const scenarioIds = new Set([...approvedProgramIds]
+        .map(programId => workspaceData.programs.find(program => program.id === programId)?.scenarioId)
+        .filter(Boolean));
+      return {
+        ...emptyData(),
+        programs: eligiblePrograms,
+        scenarios: workspaceData.scenarios.filter(scenario =>
+          scenario.guestAccess === true && scenarioIds.has(scenario.id)
+        ),
+        participants: ownParticipants,
+        materials: workspaceData.materials.filter(material => material.published),
+        staffActivities: workspaceData.staffActivities.filter(activity =>
+          activity.operationType === "Attendance check-in" &&
+          activity.status === "Present" &&
+          ownParticipantIds.has(activity.participantId)
+        ),
+        guestApplications: applications,
+        guestLearningProgress: workspaceData.guestLearningProgress.filter(progress => progress.userId === profile.id),
+        guestDrillResults: workspaceData.guestDrillResults.filter(result => result.userId === profile.id),
+        guestFeedback: workspaceData.guestFeedback.filter(feedback => feedback.userId === profile.id),
+        guestCertificates: workspaceData.guestCertificates.filter(certificate => certificate.userId === profile.id)
       };
     }
     if (profile.role !== "user") return workspaceData;
@@ -758,6 +864,11 @@
       if (records.length < 1000) break;
     }
     const result = workspaceRecordsFromRows(rows);
+    if (currentProfile?.role === "guest") {
+      const { data: guestScenarios, error: scenariosError } = await supabaseClient.rpc("guest_available_scenarios");
+      if (scenariosError) throw scenariosError;
+      result.scenarios = (guestScenarios || []).map(row => ({ ...row.payload, id: row.scenario_id }));
+    }
     aiAssessmentsUnavailable = false;
     const { data: assessments, error: assessmentsError } = await supabaseClient.from("ai_assessments")
       .select("id,resident_id,participant_id,scenario_id,hazard,accuracy_score,response_score,response_time_seconds,procedural_score,final_score,readiness_class,knowledge_gaps,feedback,feedback_source,created_at")
@@ -771,6 +882,49 @@
       }
     } else {
       result.aiAssessments = assessments;
+    }
+    if (["admin", "staff", "guest"].includes(currentProfile?.role)) {
+      const guestQueries = [
+        ["guestApplications", "guest_applications", "id,user_id,training_program_id,status,full_name,email,review_note,reviewed_by,reviewed_at,attendance_verified_at,created_at", "created_at"],
+        ["guestLearningProgress", "guest_learning_progress", "user_id,lesson_id,completed_at", "completed_at"],
+        ["guestDrillResults", "guest_drill_results", "id,user_id,training_program_id,scenario_id,selected_option,response_time_seconds,accuracy_score,response_score,procedural_score,final_score,feedback,created_at", "created_at"],
+        ["guestFeedback", "guest_feedback", "id,user_id,training_program_id,category,rating,comment,created_at", "created_at"],
+        ["guestCertificates", "guest_certificates", "verification_code,user_id,training_program_id,full_name,classification,issued_at", "issued_at"]
+      ];
+      for (const [collection, table, columns, orderColumn] of guestQueries) {
+        const { data: records, error } = await supabaseClient.from(table)
+          .select(columns).order(orderColumn, { ascending: false }).limit(1000);
+        if (error) throw error;
+        result[collection] = records.map(record => ({
+          id: record.id || record.verification_code || `${record.user_id}:${record.lesson_id}`,
+          userId: record.user_id,
+          programId: record.training_program_id,
+          scenarioId: record.scenario_id,
+          status: record.status,
+          fullName: record.full_name,
+          email: record.email,
+          lessonId: record.lesson_id,
+          selectedOption: record.selected_option,
+          responseTimeSeconds: record.response_time_seconds,
+          accuracyScore: record.accuracy_score,
+          responseScore: record.response_score,
+          proceduralScore: record.procedural_score,
+          finalScore: record.final_score,
+          feedback: record.feedback,
+          reviewNote: record.review_note,
+          reviewedBy: record.reviewed_by,
+          reviewedAt: record.reviewed_at,
+          attendanceVerifiedAt: record.attendance_verified_at,
+          category: record.category,
+          rating: record.rating,
+          comment: record.comment,
+          verificationCode: record.verification_code,
+          classification: record.classification,
+          completedAt: record.completed_at,
+          issuedAt: record.issued_at,
+          createdAt: record.created_at
+        }));
+      }
     }
     if (currentProfile?.role === "user") {
       const { data: attendedSessions, error } = await supabaseClient.rpc("resident_attended_sessions");
@@ -1034,7 +1188,7 @@
       }
       if (profileError) throw profileError;
       const profile = normalizeProfile(fetchedProfile);
-      if (!["user", "staff", "admin"].includes(profile.role)) {
+      if (!["user", "staff", "admin", "guest"].includes(profile.role)) {
         await forceSignOut("Your One Cainta access was removed.");
         return;
       }
@@ -1785,18 +1939,18 @@
       return;
     }
     const feedback = `<div id="auth-feedback">${message ? `<p class="auth-message${success ? " success" : ""}">${escapeHTML(message)}</p>` : ""}</div>`;
-    const signInTabs = `<div class="auth-tabs" role="tablist" aria-label="Account access"><button class="auth-tab${authMode === "login" ? " is-active" : ""}" type="button" role="tab" aria-selected="${authMode === "login"}" data-auth-action="login">Sign in</button><button class="auth-tab${authMode === "signup" ? " is-active" : ""}" type="button" role="tab" aria-selected="${authMode === "signup"}" data-auth-action="signup">Register</button></div>`;
+    const signInTabs = `<div class="auth-tabs" role="tablist" aria-label="Sign-in options"><button class="auth-tab${authMode === "login" ? " is-active" : ""}" type="button" role="tab" aria-selected="${authMode === "login"}" data-auth-action="login">Sign in</button><button class="auth-tab${authMode === "signup" ? " is-active" : ""}" type="button" role="tab" aria-selected="${authMode === "signup"}" data-auth-action="signup">Register</button></div>`;
     const googleSignIn = `<button class="google-auth-button" type="button" data-auth-action="google-oauth"><svg class="google-auth-logo" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5Z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.76 7.18l7.73 6C44.42 38.02 46.98 31.8 46.98 24.55Z"/><path fill="#FBBC05" d="M10.53 28.59A14.4 14.4 0 0 1 9.75 24c0-1.59.27-3.13.76-4.59l-7.98-6.19A23.9 23.9 0 0 0 0 24c0 3.87.93 7.52 2.56 10.78l7.97-6.19Z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.91-5.8l-7.73-6c-2.14 1.44-4.89 2.3-8.18 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48Z"/></svg><span>Continue with Google</span></button><div class="auth-divider"><span>OR</span></div>`;
     if (authMode === "confirmation") {
       renderAuthCard(card, `<div class="confirmation-notice"><p class="eyebrow">CHECK YOUR EMAIL</p><h1>Confirm your email address</h1><p class="auth-description">We sent a confirmation link to <strong>${escapeHTML(pendingConfirmationEmail)}</strong>. Open that email and click the link to verify your address. You must confirm before signing in with your password.</p></div><button class="button button-primary" type="button" data-auth-action="resend-confirmation">Resend confirmation email</button>${feedback}<p class="auth-register-prompt">Entered the wrong email? <button class="text-button" type="button" data-auth-action="signup">Back to Register</button></p><p class="auth-register-prompt">Already confirmed? <button class="text-button" type="button" data-auth-action="login">Back to Sign In</button></p>`, "confirmation");
       return;
     }
     if (authMode === "account-created") {
-      renderAuthCard(card, `<div class="confirmation-notice account-created-notice"><span class="account-created-icon" aria-hidden="true">✓</span><p class="eyebrow">EMAIL CONFIRMED</p><h1>Account Created</h1><p class="auth-description">Your email address <strong>${escapeHTML(pendingConfirmationEmail)}</strong> is confirmed and your account has been saved. You can now sign in to One Cainta.</p></div>${feedback}<button class="button button-primary account-created-signin" type="button" data-auth-action="login">Sign In <span aria-hidden="true">→</span></button>`, "account-created");
+      renderAuthCard(card, `<div class="confirmation-notice account-created-notice"><span class="account-created-icon" aria-hidden="true">✓</span><p class="eyebrow">EMAIL CONFIRMED</p><h1>Account Created</h1><p class="auth-description">Your email address <strong>${escapeHTML(pendingConfirmationEmail)}</strong> is confirmed. Your account is Pending Verification until an authorized Admin reviews your residency and assigns the appropriate access.</p></div>${feedback}<button class="button button-primary account-created-signin" type="button" data-auth-action="login">Sign In <span aria-hidden="true">→</span></button>`, "account-created");
       return;
     }
     if (authMode === "signup") {
-      renderAuthCard(card, `<div class="auth-welcome"><h1>Create your account</h1></div>${signInTabs}${googleSignIn}<form class="auth-form" id="signup-form">
+      renderAuthCard(card, `<div class="auth-welcome"><h1>Create your account</h1><p>After you confirm your email, an authorized Admin will review your residency before assigning account access.</p></div>${signInTabs}<form class="auth-form" id="signup-form">
           <div class="form-field"><label for="signup-name">Full name</label><input class="form-control" id="signup-name" name="fullName" type="text" maxlength="100" required autocomplete="name"></div>
           <div class="form-field"><label for="signup-email">Email address</label><input class="form-control" id="signup-email" name="email" type="email" required autocomplete="email"></div>
           ${passwordField("signup-password", "password", "Password", "new-password", 8)}
@@ -1838,7 +1992,7 @@
     const snapshot = await window.OneCaintaOffline.loadSnapshot(userId);
     if (!snapshot || snapshot.profile?.id !== userId) return false;
     const profile = normalizeProfile(snapshot.profile);
-    if (!["user", "staff", "admin"].includes(profile.role)) return false;
+    if (!["user", "staff", "admin", "guest"].includes(profile.role)) return false;
     currentSession = { user: { id: userId } };
     currentProfile = profile;
     data = clone(snapshot.data);
@@ -1929,6 +2083,23 @@
           await restoreOfflineWorkspace(await window.OneCaintaOffline.getRememberedUserId())) return;
       throw error;
     }
+    const certificateCode = searchParams.get("verifyGuestCertificate");
+    if (certificateCode) {
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(certificateCode)) {
+        renderPublicGuestCertificateVerification(null);
+        return;
+      }
+      const { data: certificates, error: verificationError } = await supabaseClient.rpc("verify_guest_certificate", {
+        p_verification_code: certificateCode
+      });
+      if (verificationError) {
+        console.error("Unable to verify Guest certificate:", verificationError);
+        renderPublicGuestCertificateVerification(null, verificationError.message);
+        return;
+      }
+      renderPublicGuestCertificateVerification(certificates?.[0] || null);
+      return;
+    }
     if (signupConfirmationRedirect) {
       if (!result.session) {
         authMode = "login";
@@ -1943,6 +2114,16 @@
     else if (!navigator.onLine && await restoreOfflineWorkspace(await window.OneCaintaOffline.getRememberedUserId())) return;
     else if (invitationRedirect || window.location.pathname === "/account-created" || window.location.hash === "#login") renderAuth();
     else showLanding();
+  }
+  function renderPublicGuestCertificateVerification(certificate, errorMessage = "") {
+    document.getElementById("landing-page").classList.add("hidden");
+    document.getElementById("app-shell").classList.add("hidden");
+    document.getElementById("auth-shell").classList.remove("hidden");
+    updateKabalikatWidgetVisibility();
+    const content = certificate?.is_valid
+      ? `<p class="eyebrow">CERTIFICATE VERIFIED</p><h1>Valid Guest participation record</h1><p>This certificate confirms that <strong>${escapeHTML(certificate.full_name)}</strong> completed <strong>${escapeHTML(certificate.program_title)}</strong> as a <strong>${escapeHTML(certificate.classification)}</strong>.</p><p>Issued ${formatDate(String(certificate.issued_at || "").slice(0, 10))}.</p><p class="panel-note">This certificate is not proof of Cainta residency or Barangay membership.</p>`
+      : `<p class="eyebrow">CERTIFICATE VERIFICATION</p><h1>Certificate not verified</h1><p>${escapeHTML(errorMessage || "No valid Guest certificate matches this verification code.")}</p>`;
+    renderAuthCard(document.getElementById("auth-card"), `<section class="guest-certificate-verification">${content}<a class="button button-secondary" href="${window.location.pathname}">Go to One Cainta</a></section>`, "guest-certificate-verification");
   }
   async function finishSignupConfirmation(session) {
     const email = session.user.email || pendingConfirmationEmail;
@@ -1998,7 +2179,7 @@
         currentSession = null;
         if (error.code === "PGRST116") {
           await supabaseClient.auth.signOut();
-          throw new Error("Your sign-in succeeded, but your One Cainta profile is missing. Email-confirmed self-registrations should receive User access automatically; ask the system owner to repair this account.");
+          throw new Error("Your sign-in succeeded, but your One Cainta profile is missing. Self-registrations should receive a Pending Verification profile; ask the system owner to repair this account.");
         }
         throw new Error(`Could not verify your account role. Your session is saved; retry when the connection is available. Details: ${error.message}`);
       }
@@ -2009,9 +2190,9 @@
     if (profile.role === "pending") {
       currentSession = null;
       await supabaseClient.auth.signOut();
-      throw new Error("Your account is awaiting approval. Please contact an Admin to assign your User, Staff, or Admin role.");
+      throw new Error("Your account is Pending Verification. An authorized Admin must review official resident records before assigning Resident or Guest / Non-Resident access. A name match alone is not enough; if the records are incomplete or uncertain, your account will remain pending.");
     }
-    if (!["user", "staff", "admin"].includes(profile.role)) {
+    if (!["user", "staff", "admin", "guest"].includes(profile.role)) {
       currentSession = null;
       await supabaseClient.auth.signOut();
       throw new Error("This account does not have an active One Cainta access role.");
@@ -2104,7 +2285,7 @@
       return;
     }
     const profile = normalizeProfile(fetchedProfile);
-    if (!["user", "staff", "admin"].includes(profile.role)) {
+    if (!["user", "staff", "admin", "guest"].includes(profile.role)) {
       await forceSignOut("Your One Cainta access was removed.");
       return;
     }
@@ -2742,6 +2923,272 @@
     const scores = evaluationRubricValues(evaluation);
     return scores.length ? scores.reduce((sum, score) => sum + score, 0) / scores.length : null;
   }
+  function guestLessonIsComplete(lessonId) {
+    return data.guestLearningProgress.some(progress => progress.userId === currentProfile?.id && progress.lessonId === lessonId);
+  }
+  async function reloadWorkspaceData() {
+    if (!currentProfile || !supabaseClient || workspaceOffline) {
+      throw new Error("Reconnect to the internet to update guest workspace information.");
+    }
+    data = workspaceDataForRole(currentProfile, await fetchWorkspaceRecords());
+    await saveWorkspaceSnapshot();
+    render();
+  }
+  async function applyForGuestProgram(programId) {
+    if (!isGuest() || !data.programs.some(program => program.id === programId && program.guestAccess === true)) {
+      showToast("This program is not available for Guest applications.", true);
+      return;
+    }
+    try {
+      const { error } = await supabaseClient.rpc("apply_for_guest_program", { p_program_id: programId });
+      if (error) throw error;
+      await reloadWorkspaceData();
+      showToast("Your Guest application was submitted for organizer review.");
+    } catch (error) {
+      console.error("Unable to submit Guest program application:", error);
+      showToast(`Application could not be submitted: ${error.message}`, true);
+    }
+  }
+  async function completeGuestLesson(lessonId) {
+    if (!isGuest() || !guestLessonIds.includes(lessonId) || guestLessonIsComplete(lessonId)) return;
+    try {
+      const { error } = await supabaseClient.rpc("complete_guest_lesson", { p_lesson_id: lessonId });
+      if (error) throw error;
+      data.guestLearningProgress.push({ userId: currentProfile.id, lessonId, completedAt: new Date().toISOString() });
+      render();
+      showToast("Lesson completion saved to your Guest account.");
+    } catch (error) {
+      console.error("Unable to save Guest lesson progress:", error);
+      showToast(`Lesson progress could not be saved: ${error.message}`, true);
+    }
+  }
+  async function submitGuestSimulation(form) {
+    if (!isGuest() || !form) return;
+    const scenario = data.scenarios.find(item => item.id === form.dataset.scenarioId);
+    const program = data.programs.find(item => item.id === form.dataset.programId);
+    const startedAt = Number(form.dataset.startedAt);
+    const selectedOption = String(form.querySelector("[name='selectedOption']")?.value || "");
+    if (!scenario || !program || !startedAt || !selectedOption) {
+      showToast("Start the approved simulation and select a decision before submitting.", true);
+      return;
+    }
+    const responseTimeSeconds = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+    const procedureSequence = String(form.dataset.procedureSequence || "").split(",").filter(Boolean);
+    try {
+      const { error } = await supabaseClient.rpc("submit_guest_drill", {
+        p_program_id: program.id,
+        p_scenario_id: scenario.id,
+        p_selected_option: selectedOption,
+        p_response_time_seconds: responseTimeSeconds,
+        p_procedure_sequence: procedureSequence
+      });
+      if (error) throw error;
+      await reloadWorkspaceData();
+      showToast("Your simulation result was scored and saved to your Guest account.");
+    } catch (error) {
+      console.error("Unable to save Guest simulation result:", error);
+      showToast(`Simulation result could not be saved: ${error.message}`, true);
+    }
+  }
+  async function reviewGuestApplication(applicationId, status) {
+    if (!["admin", "staff"].includes(currentProfile?.role) || !["approved", "rejected"].includes(status)) {
+      showToast("Only an Admin or the assigned instructor can review Guest applications.", true);
+      return;
+    }
+    const application = data.guestApplications.find(item => item.id === applicationId);
+    if (!application) return;
+    const reviewNote = window.prompt(`${status === "approved" ? "Approval" : "Rejection"} note (optional):`, application.reviewNote || "");
+    if (reviewNote === null) return;
+    try {
+      const { error } = await supabaseClient.rpc("review_guest_application", {
+        p_application_id: applicationId,
+        p_status: status,
+        p_review_note: reviewNote.trim()
+      });
+      if (error) throw error;
+      await reloadWorkspaceData();
+      showToast(`Guest application ${status}.`);
+    } catch (error) {
+      console.error("Unable to review Guest application:", error);
+      showToast(`Application could not be reviewed: ${error.message}`, true);
+    }
+  }
+  async function issueGuestCertificate(applicationId) {
+    if (!["admin", "staff"].includes(currentProfile?.role)) return;
+    try {
+      const { data: certificate, error } = await supabaseClient.rpc("issue_guest_certificate", {
+        p_application_id: applicationId
+      });
+      if (error) throw error;
+      const verificationCode = Array.isArray(certificate) ? certificate[0]?.verification_code : null;
+      if (!verificationCode) throw new Error("The certificate was issued, but its verification code was not returned.");
+      await reloadWorkspaceData();
+      showToast(`Guest certificate issued. Verification code: ${verificationCode}`);
+    } catch (error) {
+      console.error("Unable to issue Guest certificate:", error);
+      showToast(`Certificate could not be issued: ${error.message}`, true);
+    }
+  }
+  function printGuestCertificate(verificationCode) {
+    const certificate = data.guestCertificates.find(item => item.verificationCode === verificationCode);
+    if (!certificate || certificate.userId !== currentProfile?.id) {
+      showToast("This Guest certificate is not available to your account.", true);
+      return;
+    }
+    const verifyUrl = `${window.location.origin}/?verifyGuestCertificate=${encodeURIComponent(verificationCode)}`;
+    const printWindow = window.open("", "_blank");
+    if (!printWindow) {
+      showToast("Allow pop-ups to print or save your Guest certificate as PDF.", true);
+      return;
+    }
+    let qrDataUrl = "";
+    try {
+      const qr = window.qrcode(0, "M");
+      qr.addData(verifyUrl);
+      qr.make();
+      qrDataUrl = qr.createDataURL(5, 8);
+    } catch (error) {
+      console.error("Unable to generate the Guest certificate QR code:", error);
+      showToast("The certificate will print with its verification link, but the QR code could not be generated.", true);
+    }
+    printWindow.document.write(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Guest Participation Certificate</title><style>body{font-family:Georgia,serif;color:#183748;margin:0;padding:48px}.certificate{border:10px double #176d78;min-height:75vh;padding:48px;text-align:center;display:flex;flex-direction:column;justify-content:center}.eyebrow{letter-spacing:.18em;font:700 12px Arial,sans-serif}.name{font-size:38px;border-bottom:1px solid #176d78;padding:15px}.title{font-size:30px}.ref{font:13px Arial,sans-serif;margin-top:18px;overflow-wrap:anywhere}.verification-qr{width:128px;height:128px;margin:0 auto}@media print{body{padding:0}}</style></head><body><main class="certificate"><p class="eyebrow">MUNICIPALITY OF CAINTA · RIZAL</p><h1 class="title">Certificate of Participation</h1><p>This certifies that</p><strong class="name">${escapeHTML(certificate.fullName)}</strong><p>successfully completed <strong>${escapeHTML(byId("programs", certificate.programId)?.title || "a Guest training program")}</strong> as a <strong>Guest Participant / Non-Resident</strong>.</p><p>This certificate records participation only and is not proof of residency or Barangay membership.</p>${qrDataUrl ? `<img class="verification-qr" src="${escapeHTML(qrDataUrl)}" alt="QR code to verify this Guest participation certificate">` : ""}<p class="ref">Verification code: ${escapeHTML(verificationCode)}<br>Verify at: ${escapeHTML(verifyUrl)}</p></main><script>window.addEventListener("load",()=>window.print())<\/script></body></html>`);
+    printWindow.document.close();
+  }
+  async function emailGuestCertificate(verificationCode) {
+    if (!isGuest()) return;
+    try {
+      const { data: result, error } = await supabaseClient.functions.invoke("send-guest-certificate", {
+        body: { verificationCode }
+      });
+      if (error) throw error;
+      if (!result?.sent) throw new Error(result?.error || "The certificate email was not sent.");
+      showToast(`Certificate verification details were emailed to ${currentProfile.email}.`);
+    } catch (error) {
+      console.error("Unable to email Guest certificate:", error);
+      showToast(`Certificate email could not be sent: ${error.message}`, true);
+    }
+  }
+  function renderGuestApplicationReviewPanel() {
+    if (!["admin", "staff"].includes(currentProfile?.role)) return "";
+    const rows = data.guestApplications
+      .filter(application => application.status === "pending")
+      .map(application => {
+        const program = byId("programs", application.programId);
+        const certificate = data.guestCertificates.find(item => item.userId === application.userId && item.programId === application.programId);
+        const present = data.participants.some(person => person.userId === application.userId && person.programId === application.programId) &&
+          data.staffActivities.some(activity => activity.operationType === "Attendance check-in" &&
+            activity.status === "Present" && activity.programId === application.programId &&
+            data.participants.some(person => person.id === activity.participantId && person.userId === application.userId));
+        const issueAction = application.status === "approved" && program?.status === "Completed" && present && !certificate
+          ? `<button class="button button-secondary" data-action="issue-guest-certificate" data-application-id="${escapeHTML(application.id)}">Issue Guest certificate</button>`
+          : certificate ? `<span class="badge badge-green">Certificate issued</span>` : "";
+        const lessonCount = data.guestLearningProgress.filter(progress => progress.userId === application.userId).length;
+        return `<article class="staff-activity-row"><div><strong>${escapeHTML(application.fullName || "Guest participant")}</strong><span>${escapeHTML(application.email || "")} · ${escapeHTML(program?.title || "Training program")}</span></div><div>${badge(application.status)}<small>${formatDate(String(application.createdAt || "").slice(0, 10))}</small></div><p>${escapeHTML(application.reviewNote || "Awaiting organizer decision.")} · ${lessonCount}/${guestLessonIds.length} public lessons completed</p><div class="staff-operation-actions"><button class="button button-primary" data-action="review-guest-application" data-application-id="${escapeHTML(application.id)}" data-status="approved">Approve</button><button class="button button-secondary" data-action="review-guest-application" data-application-id="${escapeHTML(application.id)}" data-status="rejected">Reject</button>${issueAction}</div></article>`;
+      }).join("");
+    const approved = data.guestApplications.filter(application => application.status === "approved")
+      .map(application => {
+        const program = byId("programs", application.programId);
+        const certificate = data.guestCertificates.find(item => item.userId === application.userId && item.programId === application.programId);
+        const participant = data.participants.find(person => person.userId === application.userId && person.programId === application.programId);
+        const present = participant && data.staffActivities.some(activity => activity.operationType === "Attendance check-in" &&
+          activity.status === "Present" && activity.programId === application.programId && activity.participantId === participant.id);
+        const action = program?.status === "Completed" && present && !certificate
+          ? `<button class="button button-secondary" data-action="issue-guest-certificate" data-application-id="${escapeHTML(application.id)}">Issue Guest certificate</button>`
+          : certificate ? `<span class="badge badge-green">Certificate issued</span>` : "";
+        const lessonCount = data.guestLearningProgress.filter(progress => progress.userId === application.userId).length;
+        return `<article class="staff-activity-row"><div><strong>${escapeHTML(application.fullName || "Guest participant")}</strong><span>${escapeHTML(program?.title || "Training program")} · ${lessonCount}/${guestLessonIds.length} lessons</span></div><div>${badge("Approved")}</div>${action}</article>`;
+      }).join("");
+    return `<section class="panel guest-application-review"><div class="panel-header"><div><p class="eyebrow">GUEST PARTICIPATION</p><h2>Application review &amp; completion</h2></div><span class="badge badge-blue">${data.guestApplications.filter(application => application.status === "pending").length} pending</span></div><p class="panel-note">Guest applications are separate from Resident registrations. Approved Guests appear in the assigned attendance roster with their Guest classification.</p>${rows || `<div class="empty-state"><strong>No Guest applications awaiting review</strong>Applications for Guest-enabled programs will appear here.</div>`}${approved ? `<div class="guest-approved-list"><h3>Approved Guests</h3>${approved}</div>` : ""}</section>`;
+  }
+  function renderGuestDashboard() {
+    const applications = data.guestApplications;
+    const upcoming = applications
+      .filter(application => application.status === "approved")
+      .map(application => ({ application, program: byId("programs", application.programId) }))
+      .filter(item => item.program?.status === "Scheduled" && item.program.date >= todayDate())
+      .sort((a, b) => a.program.date.localeCompare(b.program.date));
+    const completedLessons = guestLessonIds.filter(guestLessonIsComplete).length;
+    const averageScore = data.guestDrillResults.length
+      ? Math.round(data.guestDrillResults.reduce((sum, result) => sum + Number(result.finalScore || 0), 0) / data.guestDrillResults.length)
+      : null;
+    const next = upcoming[0];
+    return `<div class="role-dashboard role-dashboard-guest">${pageHeader("GUEST / NON-RESIDENT WORKSPACE", "Guest Dashboard", "Your public learning, approved programs, simulation results, and participation records.", `<button class="button button-primary" data-navigate="guest-programs">Browse Guest programs</button>`)}
+      <section class="callout"><span>ⓘ</span><span>Guest access is limited to public materials and organizer-approved activities. Guest participation certificates are not proof of Cainta residency or Barangay membership.</span></section>
+      <section class="stats-grid" aria-label="Guest participation overview"><article class="stat-card"><div class="stat-top"><span class="stat-label">My applications</span><span class="stat-icon">▤</span></div><p class="stat-value">${applications.length}</p><p class="stat-note">${applications.filter(application => application.status === "pending").length} awaiting review</p></article><article class="stat-card"><div class="stat-top"><span class="stat-label">Lessons completed</span><span class="stat-icon">✓</span></div><p class="stat-value">${completedLessons}/${guestLessonIds.length}</p><p class="stat-note">Flood, fire, earthquake, and typhoon</p></article><article class="stat-card"><div class="stat-top"><span class="stat-label">Simulation score</span><span class="stat-icon">◈</span></div><p class="stat-value">${averageScore === null ? "—" : `${averageScore}%`}</p><p class="stat-note">${data.guestDrillResults.length} personal result${data.guestDrillResults.length === 1 ? "" : "s"}</p></article><article class="stat-card"><div class="stat-top"><span class="stat-label">Certificates</span><span class="stat-icon">▧</span></div><p class="stat-value">${data.guestCertificates.length}</p><p class="stat-note">Issued after verified completion</p></article></section>
+      <section class="content-grid"><article class="panel"><div class="panel-header"><div><p class="eyebrow">NEXT APPROVED ACTIVITY</p><h2>${escapeHTML(next?.program?.title || "No approved upcoming program")}</h2></div>${next ? badge(next.application.status) : ""}</div>${next ? `<p>${formatDate(next.program.date)}${next.program.time ? ` · ${escapeHTML(next.program.time)}` : ""} · ${escapeHTML(next.program.location)}</p><button class="button button-primary" data-navigate="guest-participation">View participation details</button>` : `<p class="panel-note">Apply to a Guest-enabled program and wait for organizer approval before joining restricted activities.</p><button class="button button-primary" data-navigate="guest-programs">Find programs</button>`}</article><article class="panel"><div class="panel-header"><div><p class="eyebrow">PUBLIC LEARNING</p><h2>Build your preparedness</h2></div><span class="badge badge-blue">${completedLessons} / ${guestLessonIds.length} lessons</span></div><p>Start with the public hazard guides. Your progress is private to your Guest account.</p><button class="button button-secondary" data-navigate="guest-learning">Continue learning</button></article></section></div>`;
+  }
+  function renderGuestPrograms() {
+    const applicationsByProgram = new Map(data.guestApplications.map(application => [application.programId, application]));
+    const programs = data.programs.filter(program => program.guestAccess === true &&
+      program.status === "Scheduled" && program.date >= todayDate()).sort((a, b) => a.date.localeCompare(b.date));
+    const cards = programs.map(program => {
+      const application = applicationsByProgram.get(program.id);
+      const action = application
+        ? `<span class="badge ${application.status === "approved" ? "badge-green" : application.status === "rejected" ? "badge-red" : "badge-amber"}">${escapeHTML(application.status)}</span>`
+        : `<button class="button button-primary" data-action="apply-guest-program" data-program-id="${escapeHTML(program.id)}">Apply as Guest</button>`;
+      return `<article class="program-browser-card"><div class="program-browser-meta"><span class="badge badge-blue">${escapeHTML(program.disasterType || "General preparedness")}</span><span>${formatDate(program.date)}${program.time ? ` · ${escapeHTML(program.time)}` : ""}</span></div><h2>${escapeHTML(program.title)}</h2><p>${escapeHTML(program.description || program.type)}</p><div class="program-browser-location">${escapeHTML(program.location)} · ${escapeHTML(program.type)} · ${escapeHTML(program.capacity)} spaces</div><div class="staff-operation-actions">${action}</div></article>`;
+    }).join("");
+    const history = data.guestApplications.map(application => `<tr><td class="primary-cell">${escapeHTML(byId("programs", application.programId)?.title || "Program")}</td><td>${formatDate(String(application.createdAt || "").slice(0, 10))}</td><td>${badge(application.status)}</td><td>${escapeHTML(application.reviewNote || "No organizer note")}</td></tr>`).join("");
+    content.innerHTML = `${pageHeader("GUEST PARTICIPATION", "Programs & Applications", "Apply to programs explicitly opened to Guest / Non-Resident participants. Organizer approval is required before restricted activities.")}<section class="callout"><span>ⓘ</span><span>Submitting an application does not enroll you automatically. An Admin or assigned instructor reviews it first.</span></section><section class="program-browser-grid">${cards || `<div class="panel empty-state"><strong>No Guest programs are currently open</strong>Check back when organizers publish a Guest-enabled training program.</div>`}</section><section class="panel table-panel"><div class="panel-header"><div><p class="eyebrow">YOUR APPLICATIONS</p><h2>Application status</h2></div></div><div class="table-wrap"><table><thead><tr><th>Program</th><th>Applied</th><th>Status</th><th>Organizer note</th></tr></thead><tbody>${history || emptyRow(4, "No applications yet", "Apply to a Guest-enabled program to track its status here.")}</tbody></table></div></section>`;
+  }
+  function renderGuestLearning() {
+    const completed = guestLessonIds.filter(guestLessonIsComplete).length;
+    const materialCards = data.materials.filter(material => material.published &&
+      (!material.audience || ["All residents", "Other", "Guest participants", "Public"].includes(material.audience)))
+      .map(material => `<article class="material-library-card"><div class="material-card-meta"><span class="badge badge-blue">${escapeHTML(material.materialType)}</span><span>${escapeHTML(material.disasterType || "Preparedness")}</span></div><h3>${escapeHTML(material.title)}</h3><p>${escapeHTML(material.description || "Public preparedness material")}</p>${material.storagePath ? `<button class="button button-secondary" data-action="open-material" data-path="${escapeHTML(material.storagePath)}">Open material ↗</button>` : material.url ? `<a class="button button-secondary" href="${escapeHTML(material.url)}" target="_blank" rel="noopener noreferrer">Open material ↗</a>` : ""}</article>`).join("");
+    const lessons = guestLessons.map(lesson => {
+      const done = guestLessonIsComplete(lesson.id);
+      return `<article class="learning-guide-card"><span class="badge badge-blue">${escapeHTML(lesson.hazard)}</span><h2>${escapeHTML(lesson.title)}</h2><p>${escapeHTML(lesson.description)}</p><p class="resident-lesson-prerequisite">Public lesson · no prerequisites</p><button class="button button-secondary" data-action="complete-guest-lesson" data-lesson-id="${lesson.id}"${done ? " disabled aria-pressed=\"true\"" : " aria-pressed=\"false\""}>${done ? "Lesson completed" : "Mark lesson complete"}</button></article>`;
+    }).join("");
+    content.innerHTML = `${pageHeader("PUBLIC TRAINING MATERIALS", "Learning Materials", "Learn essential safety guidance for floods, fires, earthquakes, and typhoons; track progress in your own Guest account.")}<section class="panel resident-learning-progress-panel"><div class="panel-header"><div><p class="eyebrow">YOUR PRIVATE PROGRESS</p><h2>Hazard-based learning</h2></div><strong>${completed}/${guestLessonIds.length}</strong></div><div class="resident-progress-track" role="progressbar" aria-label="Guest lesson completion" aria-valuemin="0" aria-valuemax="${guestLessonIds.length}" aria-valuenow="${completed}" aria-valuetext="${completed} of ${guestLessonIds.length} lessons completed"><span style="width:${Math.round(completed / guestLessonIds.length * 100)}%"></span></div></section><section class="learning-guide-grid" aria-label="Public hazard lessons">${lessons}</section><section class="drill-browser-section"><div class="section-heading"><div><p class="eyebrow">PUBLISHED PUBLIC RESOURCES</p><h2>Additional learning materials</h2></div></div><section class="material-library-grid">${materialCards || `<div class="panel empty-state"><strong>No additional public materials yet</strong>Published materials made available to Guests will appear here.</div>`}</section></section>`;
+  }
+  function renderGuestSimulations() {
+    const approvedProgramIds = new Set(data.guestApplications.filter(application => application.status === "approved").map(application => application.programId));
+    const cards = data.scenarios.flatMap(scenario => {
+      const program = data.programs.find(item => approvedProgramIds.has(item.id) && item.scenarioId === scenario.id);
+      if (!program || scenario.guestAccess !== true) return [];
+      const options = String(scenario.decisionOptions || "").split(/\r?\n/).map(option => option.trim()).filter(Boolean);
+      const procedureSteps = String(scenario.proceduralSteps || "").split(/\r?\n/).map(step => step.replace(/^\s*\d+[.)]\s*/, "").trim()).filter(Boolean);
+      const prior = data.guestDrillResults.find(result => result.scenarioId === scenario.id && result.programId === program.id);
+      return [`<article class="drill-browser-card"><span class="badge badge-amber">${escapeHTML(scenario.hazard)}</span><h3>${escapeHTML(scenario.title)}</h3><p>${escapeHTML(scenario.objectives || "Approved preparedness exercise")}</p><p>${escapeHTML(program.title)} · ${formatDate(program.date)}</p><details class="simulation-tutorial"><summary>Pre-simulation tutorial</summary><p>${escapeHTML(scenario.objectives || "Review the scenario before starting.")}</p>${String(scenario.steps || "").split(/\r?\n/).filter(Boolean).length ? `<ol>${String(scenario.steps).split(/\r?\n/).filter(Boolean).map(step => `<li>${escapeHTML(step.replace(/^\s*\d+[.)]\s*/, ""))}</li>`).join("")}</ol>` : `<p>Follow the organizer's briefing.</p>`}<p class="panel-note">Practice exercise only; it does not send an emergency alert.</p></details>${prior ? `<div class="simulation-feedback" role="status">Your latest result: ${escapeHTML(prior.finalScore)}% overall · Accuracy ${escapeHTML(prior.accuracyScore)}% · Response ${escapeHTML(prior.responseScore)}% · Procedure ${escapeHTML(prior.proceduralScore)}%.</div>` : ""}<form class="guest-simulation-form" data-program-id="${escapeHTML(program.id)}" data-scenario-id="${escapeHTML(scenario.id)}"><button class="button button-primary" type="button" data-action="start-guest-simulation">Start approved simulation</button><p class="simulation-countdown" data-guest-simulation-status aria-live="polite">Start the simulation to enable your decision.</p><label class="form-field"><span>${escapeHTML(scenario.decisionQuestion || "Choose the safest action.")}</span><select class="form-control" name="selectedOption" required disabled><option value="">Select a decision</option>${options.map(option => `<option value="${escapeHTML(option)}">${escapeHTML(option)}</option>`).join("")}</select></label>${procedureSteps.length ? `<div class="simulation-procedure-order"><strong>Practice procedural steps in order</strong><ol>${procedureSteps.map((step, index) => `<li><button class="button button-secondary" type="button" data-action="record-guest-procedure" data-step-index="${index}" disabled>${escapeHTML(step)}</button></li>`).join("")}</ol></div>` : `<p class="panel-note">This scenario has no procedure sequence configured.</p>`}<button class="button button-secondary" type="button" data-action="submit-guest-simulation" disabled>Submit simulation</button></form></article>`];
+    }).join("");
+    content.innerHTML = `${pageHeader("APPROVED ACTIVITIES ONLY", "Simulation Drills", "Choose only organizer-approved scenarios linked to your approved Guest applications.")}<section class="callout"><span>ⓘ</span><span>Simulation results are scored by the system and visible only in your Guest account and authorized program review. Exercises are not emergency alerts or a substitute for official instructions.</span></section><section class="drill-browser-grid">${cards || `<div class="panel empty-state"><strong>No approved simulations available</strong>Apply to a Guest-enabled program and wait for organizer approval.</div>`}</section>`;
+  }
+  function renderGuestParticipation() {
+    const applications = data.guestApplications.map(application => {
+      const program = byId("programs", application.programId);
+      const resultRows = data.guestDrillResults.filter(result => result.programId === application.programId)
+        .map(result => `<article class="staff-activity-row"><div><strong>${escapeHTML(byId("scenarios", result.scenarioId)?.title || "Simulation")}</strong><span>${formatDate(String(result.createdAt || "").slice(0, 10))} · ${escapeHTML(result.responseTimeSeconds)} sec</span></div><div class="score-pill">${escapeHTML(result.finalScore)}%</div><p>Accuracy ${escapeHTML(result.accuracyScore)}% · Response ${escapeHTML(result.responseScore)}% · Procedural adherence ${escapeHTML(result.proceduralScore)}%</p></article>`).join("");
+      return `<article class="panel"><div class="panel-header"><div><p class="eyebrow">GUEST APPLICATION</p><h2>${escapeHTML(program?.title || "Training program")}</h2></div>${badge(application.status)}</div><p>${program ? `${formatDate(program.date)} · ${escapeHTML(program.location)}` : ""}</p><p>Applied ${formatDate(String(application.createdAt || "").slice(0, 10))} · Organizer note: ${escapeHTML(application.reviewNote || "No note")}</p><p>Attendance: ${application.attendanceVerifiedAt ? `Verified present on ${formatDate(String(application.attendanceVerifiedAt).slice(0, 10))}` : "Not yet verified"}</p><div class="guest-result-list">${resultRows || `<p class="panel-note">Simulation results for this application will appear here after an approved drill.</p>`}</div></article>`;
+    }).join("");
+    content.innerHTML = `${pageHeader("YOUR GUEST RECORDS", "My Participation", "Review application decisions, attendance, your own simulation results, and training history.")}<section class="guest-participation-list">${applications || `<div class="panel empty-state"><strong>No participation history yet</strong>Your applications and approved participation will appear here.</div>`}</section>`;
+  }
+  function renderGuestCertificates() {
+    const certificates = data.guestCertificates.map(certificate => {
+      const verificationUrl = `${window.location.origin}/?verifyGuestCertificate=${encodeURIComponent(certificate.verificationCode)}`;
+      return `<article class="panel"><div class="panel-header"><div><p class="eyebrow">GUEST PARTICIPANT / NON-RESIDENT</p><h2>${escapeHTML(byId("programs", certificate.programId)?.title || "Training participation")}</h2></div><span class="badge badge-green">Verified completion</span></div><p>Issued to ${escapeHTML(certificate.fullName)} on ${formatDate(String(certificate.issuedAt || "").slice(0, 10))}.</p><p class="panel-note">This certificate records participation only. It is not proof of Cainta residency or Barangay membership.</p><div class="guest-certificate-verification-code"><p>Verification code: <code>${escapeHTML(certificate.verificationCode)}</code></p><a href="${escapeHTML(verificationUrl)}" target="_blank" rel="noopener noreferrer">Open public verification page</a><div class="guest-certificate-qr" data-certificate-qr data-verification-url="${escapeHTML(verificationUrl)}" role="img" aria-label="Certificate verification QR code"></div></div><div class="staff-operation-actions"><button class="button button-primary" data-action="print-guest-certificate" data-verification-code="${escapeHTML(certificate.verificationCode)}">Download / print certificate as PDF</button><button class="button button-secondary" data-action="email-guest-certificate" data-verification-code="${escapeHTML(certificate.verificationCode)}">Email certificate copy</button></div></article>`;
+    }).join("");
+    content.innerHTML = `${pageHeader("PARTICIPATION RECORDS", "Guest Certificates", "Download certificates issued after organizers verify your completed training participation.")}<section class="callout"><span>ⓘ</span><span>Certificates clearly identify Guest Participant / Non-Resident and do not establish residency, Barangay membership, or Resident privileges.</span></section><section class="guest-certificate-list">${certificates || `<div class="panel empty-state"><strong>No certificates issued yet</strong>Certificates become available after an approved program is completed and your attendance is verified by an organizer.</div>`}</section>`;
+    content.querySelectorAll("[data-certificate-qr]").forEach(container => {
+      try {
+        const qr = window.qrcode(0, "M");
+        qr.addData(container.dataset.verificationUrl);
+        qr.make();
+        const image = document.createElement("img");
+        image.src = qr.createDataURL(5, 8);
+        image.alt = "QR code to verify this Guest participation certificate";
+        container.append(image);
+      } catch (error) {
+        console.error("Unable to render a Guest certificate QR code:", error);
+        container.textContent = "QR code unavailable. Use the public verification link.";
+      }
+    });
+  }
+  function renderGuestFeedback() {
+    const feedbackRows = data.guestFeedback.map(item => `<article class="staff-activity-row"><div><strong>${escapeHTML(item.category)}</strong><span>${formatDate(String(item.createdAt || "").slice(0, 10))} · ${escapeHTML(byId("programs", item.programId)?.title || "Platform feedback")}</span></div><div class="rating-stars" aria-label="${escapeHTML(item.rating)} out of 5">${"★".repeat(Number(item.rating))}${"☆".repeat(5 - Number(item.rating))}</div><p>${escapeHTML(item.comment)}</p></article>`).join("");
+    const approved = data.guestApplications.filter(application => application.status === "approved");
+    content.innerHTML = `${pageHeader("HELP US IMPROVE", "Feedback & Evaluation", "Rate public training, simulations, or the platform. Your comments are linked only to your Guest account.")}<section class="panel"><div class="panel-header"><div><p class="eyebrow">GUEST FEEDBACK</p><h2>Share your experience</h2></div></div><form data-guest-feedback-form><div class="form-field"><label for="guest-feedback-category">Feedback category</label><select class="form-control" id="guest-feedback-category" name="category" required><option value="">Choose category</option><option>Training material</option><option>Simulation realism</option><option>Platform usability</option><option>Suggestion</option></select></div><div class="form-field"><label for="guest-feedback-program">Program (optional)</label><select class="form-control" id="guest-feedback-program" name="programId"><option value="">General platform feedback</option>${approved.map(application => `<option value="${escapeHTML(application.programId)}">${escapeHTML(byId("programs", application.programId)?.title || "Approved program")}</option>`).join("")}</select></div><div class="form-field"><label for="guest-feedback-rating">Rating (1–5 stars)</label><select class="form-control" id="guest-feedback-rating" name="rating" required><option value="">Choose rating</option><option value="1">1 · Needs improvement</option><option value="2">2 · Fair</option><option value="3">3 · Good</option><option value="4">4 · Very good</option><option value="5">5 · Excellent</option></select></div><div class="form-field"><label for="guest-feedback-comment">Comment or suggestion</label><textarea class="form-control" id="guest-feedback-comment" name="comment" rows="4" maxlength="1000" required></textarea></div><button class="button button-primary" type="submit">Submit feedback</button></form></section><section class="panel"><div class="panel-header"><div><p class="eyebrow">YOUR SUBMISSIONS</p><h2>Feedback history</h2></div></div>${feedbackRows || `<div class="empty-state"><strong>No feedback submitted</strong>Your submitted ratings and suggestions will appear here.</div>`}</section>`;
+  }
   function renderDashboard() {
     const upcoming = data.programs.filter(program => program.status === "Scheduled" && program.date >= todayDate()).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 4);
     const average = data.evaluations.length
@@ -2776,6 +3223,7 @@
         ? `<li>${escapeHTML(zone)} · suppressed until at least 5 assessed residents</li>`
         : `<li><strong>${escapeHTML(zone)}</strong> · ${records.length} practice assessment${records.length === 1 ? "" : "s"} · average ${Math.round(records.reduce((sum, item) => sum + Number(item.final_score || 0), 0) / records.length)}/100</li>`
       ).join("");
+    if (isGuest()) return renderGuestDashboard();
     if (currentProfile?.role === "user") return renderUserDashboard();
     if (canManageAssignedPrograms()) {
       const assignedProgramIds = new Set(data.programs.map(program => program.id));
@@ -2878,13 +3326,13 @@
       <section class="workspace-module-grid" aria-label="Admin management modules">
         <article class="workspace-module-card"><span class="workspace-module-icon">▤</span><div><h3>Training programs &amp; learning content</h3><p>Manage disaster-focused sessions, schedules, instructors, and training capacity.</p></div><button class="panel-link" data-navigate="programs">Manage training →</button></article>
         <article class="workspace-module-card"><span class="workspace-module-icon">◈</span><div><h3>Simulation scenarios</h3><p>Build supervised hazard exercises with objectives, steps, and safety notes.</p></div><button class="panel-link" data-navigate="scenarios">Open scenario builder →</button></article>
-        <article class="workspace-module-card"><span class="workspace-module-icon">♙</span><div><h3>Resident &amp; user management</h3><p>Review resident registrations, account approvals, and role access.</p></div><button class="panel-link" data-navigate="users">Manage accounts →</button><span class="workspace-module-status">Responder permission level not configured</span></article>
+        <article class="workspace-module-card"><span class="workspace-module-icon">♙</span><div><h3>Resident &amp; user management</h3><p>Review pending registrations against official records and manage account roles.</p></div><button class="panel-link" data-navigate="users">Manage accounts →</button><span class="workspace-module-status">Responder permission level not configured</span></article>
         <article class="workspace-module-card"><span class="workspace-module-icon">▥</span><div><h3>Performance analytics</h3><p>Review participant drill evaluations. Resident completion rates are required for a full municipal readiness index.</p></div><button class="panel-link" data-navigate="evaluations">Review evaluations →</button></article>
         <article class="workspace-module-card"><span class="workspace-module-icon">☆</span><div><h3>Instructor performance</h3><p>Track instructor ratings and resident feedback after municipal training sessions.</p></div><button class="panel-link" data-navigate="evaluations">Review instructor ratings →</button></article>
         <article class="workspace-module-card"><span class="workspace-module-icon">▧</span><div><h3>Drill summaries &amp; after-action reports</h3><p>Document attendance, outcomes, incidents, and lessons learned from municipal drills.</p></div><button class="panel-link" data-navigate="reports">Open drill reports →</button></article>
         <article class="workspace-module-card"><span class="workspace-module-icon">◷</span><div><h3>Audit trail &amp; system activity</h3><p>Accountability logs for administrative changes and system activity.</p></div><span class="workspace-module-status">Audit-log service not connected</span></article>
       </section>` : ""}
-      ${isAdmin ? `<section class="panel admin-accounts-panel" id="admin-dashboard-accounts"><div class="panel-header"><div><p class="eyebrow">ACCESS CONTROL</p><h2>Account approvals</h2></div><div class="panel-header-actions"><button class="button button-secondary" data-action="retry-training-emails">Retry email alerts</button><button class="panel-link" data-navigate="users">Manage accounts →</button></div></div><div class="admin-accounts-content"><div class="empty-state">Loading account status…</div></div></section>` : ""}
+      ${isAdmin ? `<section class="panel admin-accounts-panel" id="admin-dashboard-accounts"><div class="panel-header"><div><p class="eyebrow">ACCESS CONTROL</p><h2>Registration verification</h2></div><div class="panel-header-actions"><button class="button button-secondary" data-action="retry-training-emails">Retry email alerts</button><button class="panel-link" data-navigate="users">Manage accounts →</button></div></div><div class="admin-accounts-content"><div class="empty-state">Loading account status…</div></div></section>` : ""}
       </div>`;
   }
   function renderMySessions() {
@@ -3073,12 +3521,13 @@
     const admins = profiles.filter(profile => profile.role === "admin").length;
     const staff = profiles.filter(profile => profile.role === "staff").length;
     const users = profiles.filter(profile => profile.role === "user").length;
+    const guests = profiles.filter(profile => profile.role === "guest").length;
     const preview = pending.slice(0, 4);
-    host.innerHTML = `<div class="account-summary-strip"><span><strong>${profiles.length}</strong> total accounts</span><span><strong>${admins}</strong> Admins</span><span><strong>${staff}</strong> Staff</span><span><strong>${users}</strong> Residents</span><span class="${pending.length ? "pending-count" : ""}"><strong>${pending.length}</strong> pending approval</span></div>
-      ${preview.length ? `<ul class="pending-account-list">${preview.map(profile => `<li><span class="pending-account-avatar" aria-hidden="true">${escapeHTML((profile.full_name || profile.email || "?").slice(0, 1).toUpperCase())}</span><span class="pending-account-identity"><strong>${escapeHTML(profile.full_name || "Name not provided")}</strong><small>${escapeHTML(profile.email)}</small></span><span class="badge badge-amber">Pending</span></li>`).join("")}</ul><div class="pending-account-actions"><span>${pending.length > preview.length ? `Showing ${preview.length} of ${pending.length} pending accounts` : `${pending.length} account${pending.length === 1 ? "" : "s"} need${pending.length === 1 ? "s" : ""} review`}</span><button class="button button-secondary" data-navigate="users">Review approvals</button></div>` : `<div class="empty-state"><strong>All accounts are up to date</strong>No pending account approvals.</div>`}`;
+    host.innerHTML = `<div class="account-summary-strip"><span><strong>${profiles.length}</strong> total accounts</span><span><strong>${admins}</strong> Admins</span><span><strong>${staff}</strong> Staff</span><span><strong>${users}</strong> Residents</span><span><strong>${guests}</strong> Guests</span><span class="${pending.length ? "pending-count" : ""}"><strong>${pending.length}</strong> Pending Verification</span></div>
+      ${preview.length ? `<ul class="pending-account-list">${preview.map(profile => `<li><span class="pending-account-avatar" aria-hidden="true">${escapeHTML((profile.full_name || profile.email || "?").slice(0, 1).toUpperCase())}</span><span class="pending-account-identity"><strong>${escapeHTML(profile.full_name || "Name not provided")}</strong><small>${escapeHTML(profile.email)}</small></span><span class="badge badge-amber">Pending Verification</span></li>`).join("")}</ul><div class="pending-account-actions"><span>${pending.length > preview.length ? `Showing ${preview.length} of ${pending.length} accounts awaiting verification` : `${pending.length} account${pending.length === 1 ? "" : "s"} need${pending.length === 1 ? "s" : ""} review`}</span><button class="button button-secondary" data-navigate="users">Review registrations</button></div>` : `<div class="empty-state"><strong>All accounts are up to date</strong>No accounts are awaiting verification.</div>`}`;
   }
   function renderPrograms() {
-    const rows = data.programs.slice().sort((a, b) => a.date.localeCompare(b.date)).map(item => `<tr><td class="primary-cell">${escapeHTML(item.title)}<span class="secondary-cell">${escapeHTML(item.description || item.location)}</span></td><td>${escapeHTML(item.disasterType || "General preparedness")}</td><td>${formatDate(item.date)}${item.time ? `<span class="secondary-cell">${escapeHTML(item.time)}</span>` : ""}</td><td>${escapeHTML(item.type)}</td><td>${escapeHTML(item.location)}</td><td>${data.participants.filter(p => p.programId === item.id).length} / ${escapeHTML(item.capacity)}</td><td>${badge(item.status)}</td>${actionsCell("programs", item.id)}</tr>`).join("");
+    const rows = data.programs.slice().sort((a, b) => a.date.localeCompare(b.date)).map(item => `<tr><td class="primary-cell">${escapeHTML(item.title)}<span class="secondary-cell">${escapeHTML(item.description || item.location)}</span></td><td>${escapeHTML(item.disasterType || "General preparedness")}</td><td>${formatDate(item.date)}${item.time ? `<span class="secondary-cell">${escapeHTML(item.time)}</span>` : ""}</td><td>${escapeHTML(item.type)}</td><td>${escapeHTML(item.location)}</td><td>${data.participants.filter(p => p.programId === item.id).length} / ${escapeHTML(item.capacity)}</td><td>${badge(item.guestAccess ? "Guest applications open" : "Guest applications closed")}</td><td>${badge(item.status)}</td>${actionsCell("programs", item.id)}</tr>`).join("");
     const canAddPrograms = canManageWorkspace();
     const canEditPrograms = canAddPrograms || canManageAssignedPrograms();
     const action = canAddPrograms ? `<button class="button button-primary" data-create="programs">＋ Add program</button>` : "";
@@ -3090,7 +3539,7 @@
         : "Browse training schedules by disaster type, location, and status.";
     content.innerHTML = `${pageHeader(isStaff ? "ASSIGNED MUNICIPAL TRAINING" : "CAINTA, RIZAL · TRAINING MANAGEMENT", pageTitles.programs, subtitle, action)}
       <div class="toolbar"><label class="search-box"><span>⌕</span><input type="search" data-search="programs" placeholder="Search programs, focus, or location" aria-label="Search training programs"></label><select data-filter="programs" data-filter-key="status" aria-label="Filter programs by status"><option value="">All statuses</option><option>Scheduled</option><option>Completed</option><option>Cancelled</option></select><select data-filter="programs" data-filter-key="disasterType" aria-label="Filter programs by disaster type"><option value="">All disaster types</option>${uniqueValues(data.programs, "disasterType").map(type => `<option>${escapeHTML(type)}</option>`).join("")}</select></div>
-      ${tableShell(["Program", "Disaster type", "Date & time", "Focus", "Venue", "Enrolled", "Status", "Actions"].filter((header) => canEditPrograms || header !== "Actions"), rows, "records-table")}
+      ${tableShell(["Program", "Disaster type", "Date & time", "Focus", "Venue", "Enrolled", "Guest access", "Status", "Actions"].filter((header) => canEditPrograms || header !== "Actions"), rows, "records-table")}
       ${canManageWorkspace() ? `<section class="panel program-protocol-panel"><div class="panel-header"><div><p class="eyebrow">DISASTER TYPES &amp; PROTOCOLS</p><h2>Standard safety guidelines</h2></div><span class="badge badge-blue">Municipal reference</span></div><div class="program-protocol-grid"><article><strong>Earthquake</strong><span>Drop, Cover, and Hold On. Protect your head and neck; after shaking stops, follow the designated evacuation route.</span></article><article><strong>Fire</strong><span>Use PASS only if trained and it is safe: Pull the pin, Aim at the fire's base, Squeeze, and Sweep. Otherwise evacuate and alert responders.</span></article><article><strong>Flood / Typhoon</strong><span>Follow official warnings and pre-emptive evacuation instructions. Move to designated safe areas and never enter floodwater.</span></article></div><p class="panel-note">Review official advisories and local emergency-management guidance when maintaining municipal protocols.</p></section>
       <section class="panel program-protocol-panel"><div class="panel-header"><div><p class="eyebrow">RESIDENT-FACING RESOURCES</p><h2>Learning material repository</h2></div><button class="button button-primary" data-create="materials">＋ Add material</button></div><div class="material-library-grid">${data.materials.slice().sort((a, b) => a.title.localeCompare(b.title)).map(material => `<article class="material-library-card"><div class="material-card-meta"><span class="badge badge-blue">${escapeHTML(material.materialType)}</span>${badge(material.published ? "Published" : "Draft")}</div><h3>${escapeHTML(material.title)}</h3><p>${escapeHTML(material.description || material.disasterType || "Municipal learning resource")}</p><small>${escapeHTML(material.disasterType || "General preparedness")} · ${escapeHTML(material.audience || "Residents")}</small><div class="material-card-actions">${material.storagePath ? `<button class="button button-secondary" type="button" data-action="open-material" data-path="${escapeHTML(material.storagePath)}">Open upload ↗</button>` : material.url ? `<a class="button button-secondary" href="${escapeHTML(material.url)}" target="_blank" rel="noopener noreferrer">Open material ↗</a>` : ""}${actions("materials", material.id)}</div></article>`).join("") || `<div class="empty-state"><strong>No learning materials yet</strong>Add a document, presentation, video, hazard map, or family-preparedness guide link.</div>`}</div><p class="panel-note">Upload PDFs, images, and short videos to private workspace storage, or add an external HTTPS resource link.</p></section>` : ""}${canManageAssignedPrograms() ? `<section class="panel program-protocol-panel"><div class="panel-header"><div><p class="eyebrow">INSTRUCTOR RESOURCES</p><h2>Materials for assigned sessions</h2></div><span class="badge badge-blue">${data.materials.length} published</span></div><div class="material-library-grid">${data.materials.slice().sort((a, b) => a.title.localeCompare(b.title)).map(material => `<article class="material-library-card"><div class="material-card-meta"><span class="badge badge-blue">${escapeHTML(material.materialType)}</span><span>${escapeHTML(material.disasterType || "General preparedness")}</span></div><h3>${escapeHTML(material.title)}</h3><p>${escapeHTML(material.description || "Instructor learning resource")}</p><small>${escapeHTML(material.audience || "Municipal responders")}</small>${material.storagePath ? `<button class="button button-secondary" type="button" data-action="open-material" data-path="${escapeHTML(material.storagePath)}">View upload ↗</button>` : material.url ? `<a class="button button-secondary" href="${escapeHTML(material.url)}" target="_blank" rel="noopener noreferrer">View resource ↗</a>` : ""}</article>`).join("") || `<div class="empty-state"><strong>No published instructor materials</strong>Published municipal resources will be listed here.</div>`}</div><p class="panel-note">Only published links are available to instructors; uploaded files use private signed links.</p></section>` : ""}`;
   }
@@ -3134,6 +3583,7 @@
     }).join("");
     const isStaff = canManageAssignedPrograms();
     content.innerHTML = `${pageHeader(isStaff ? "ASSIGNED TRAINING ROSTER" : "CAINTA, RIZAL · RESIDENT DIRECTORY", isStaff ? "Assigned residents" : pageTitles.participants, isStaff ? "View resident enrollment and assistance flags for programs assigned to your instructor account." : canManageWorkspace() ? "Maintain the municipal resident directory, address zones, participant classifications, and priority evacuation flags." : "Review your training enrollment details.", canManageWorkspace() ? `<button class="button button-primary" data-create="participants">＋ Register resident</button>` : "")}
+      ${renderGuestApplicationReviewPanel()}
       ${canManageWorkspace() ? `<div class="callout"><span>ⓘ</span><span>Priority evacuation flags contain sensitive personal information. Restrict access to authorized municipal and response personnel and collect only details needed for assistance.</span></div>` : ""}
       <div class="toolbar"><label class="search-box"><span>⌕</span><input type="search" data-search="participants" placeholder="Search name, email, phone, zone, or classification" aria-label="Search resident directory"></label><select data-filter="participants" data-filter-key="participantType" aria-label="Filter residents by classification"><option value="">All classifications</option>${uniqueValues(data.participants, "participantType").map(type => `<option>${escapeHTML(type)}</option>`).join("")}</select><select data-filter="participants" data-filter-key="status" aria-label="Filter residents by enrollment status"><option value="">All enrollment statuses</option><option>Confirmed</option><option>Pending</option></select></div>
       ${tableShell(["Resident / age / gender", "Contact", "Address / zone", "Classification", "Priority needs", "Training", "Enrollment", "Actions"].filter((header) => canManageWorkspace() || header !== "Actions"), rows, "records-table")}
@@ -3152,6 +3602,7 @@
     }).join("");
     const walkInRows = walkIns.map(person => `<article class="staff-activity-row"><div><strong>${escapeHTML(person.attendeeName || "Walk-in participant")}</strong><span>${escapeHTML(person.programTitle || byId("programs", person.programId)?.title || "Assigned session")} · ${escapeHTML(person.zone || "Zone not recorded")}</span></div><div>${badge(person.status || "Registered")}<small>${formatDate(String(person.createdAt || "").slice(0, 10))}</small></div><p>${escapeHTML([person.phone, person.email, person.specialNeeds?.join(", ")].filter(Boolean).join(" · ") || "No additional details.")}</p></article>`).join("");
     content.innerHTML = `${pageHeader("STAFF · ASSIGNED ZONE ROSTER", "Resident roster & attendance", "View the residents enrolled in your assigned sessions, priority assistance flags, and manually recorded check-ins.", `<button class="button button-primary" data-action="staff-new" data-operation-type="Walk-in registration">＋ Register walk-in</button>`)}
+      ${renderGuestApplicationReviewPanel()}
       <div class="callout"><span>ⓘ</span><span>Priority flags are sensitive personal information and should be used only for the assigned exercise and necessary evacuation support.</span></div>
       <section class="panel qr-scanner-panel"><div class="panel-header"><div><p class="eyebrow">OPTIONAL CAMERA CHECK-IN</p><h2>QR roster scanner</h2></div><div class="staff-operation-actions"><button class="button button-secondary" data-action="start-qr-scanner">Start camera scanner</button><button class="button button-secondary hidden" data-action="stop-qr-scanner">Stop scanner</button></div></div><p>Scan a resident QR containing their participant ID or <code>ONECAINTA:&lt;participant ID&gt;</code>. Camera scanning requires a supported browser and secure context; manual roster check-in remains available.</p><video class="qr-scanner-video hidden" playsinline muted aria-label="QR scanner camera preview"></video><p class="qr-scanner-status" aria-live="polite"></p></section>
       <div class="toolbar"><select data-staff-program-filter aria-label="Filter roster by assigned session"><option value="">All assigned sessions</option>${data.programs.map(program => `<option value="${escapeHTML(program.id)}">${escapeHTML(program.title)}</option>`).join("")}</select><select data-staff-zone-filter aria-label="Filter roster by assigned zone"><option value="">All assigned zones</option>${uniqueValues(data.programs, "zone").map(zone => `<option>${escapeHTML(zone)}</option>`).join("")}</select></div>
@@ -3185,6 +3636,7 @@
       const reviews = data.staffActivities.filter(activity =>
         ["Instructor self-assessment", "Peer review"].includes(activity.operationType)
       ).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+      const guestDrillRows = data.guestDrillResults.map(item => `<tr><td class="primary-cell">${escapeHTML(data.guestApplications.find(application => application.userId === item.userId)?.fullName || "Guest participant")}<span class="secondary-cell">${escapeHTML(byId("programs", item.programId)?.title || "Assigned program")}</span></td><td>${escapeHTML(byId("scenarios", item.scenarioId)?.title || "Simulation")}<span class="secondary-cell">${formatDate(String(item.createdAt || "").slice(0, 10))}</span></td><td>${escapeHTML(item.accuracyScore)}%</td><td>${escapeHTML(item.responseScore)}% · ${escapeHTML(item.responseTimeSeconds)} sec</td><td>${escapeHTML(item.proceduralScore)}%</td><td class="score-pill">${escapeHTML(item.finalScore)}%</td></tr>`).join("");
       const feedbackScores = reviews.filter(item => item.operationType === "Instructor self-assessment")
         .flatMap(item => [item.preparedness, item.facilitation, item.teamwork].map(Number))
         .filter(Number.isFinite);
@@ -3218,6 +3670,7 @@
       }).sort((a, b) => b.belowTarget - a.belowTarget || (a.average ?? 6) - (b.average ?? 6));
       const knowledgeGapMarkup = knowledgeGaps.map(gap => `<article class="staff-gap-card"><div><strong>${escapeHTML(gap.label)}</strong><span>${gap.belowTarget} rating${gap.belowTarget === 1 ? "" : "s"} below 3/5</span></div><p>${gap.average === null ? "No ratings recorded." : `Assigned-resident average: ${gap.average.toFixed(1)} / 5`}</p></article>`).join("");
       content.innerHTML = `${pageHeader("STAFF · INSTRUCTOR REVIEWS", "Resident assessments & feedback", "Review recorded scores and resident comments for assigned programs, then complete your instructor and peer reviews.", `<button class="button button-primary" data-action="staff-new" data-operation-type="Instructor self-assessment">＋ Self-assessment</button><button class="button button-secondary" data-action="staff-new" data-operation-type="Peer review">＋ Peer review</button>`)}
+        <section class="panel staff-resident-assessments"><div class="panel-header"><div><p class="eyebrow">ASSIGNED GUEST PARTICIPANTS · READ ONLY</p><h2>Guest simulation results</h2></div><span class="badge badge-blue">${data.guestDrillResults.length} results</span></div><p class="panel-note">Guest results are limited to programs assigned to your instructor account. Guest records remain separate from Resident records.</p><div class="table-wrap"><table><thead><tr><th>Guest / program</th><th>Simulation / date</th><th>Accuracy</th><th>Response</th><th>Procedure</th><th>Overall</th></tr></thead><tbody>${guestDrillRows || emptyRow(6, "No Guest simulation results", "Approved Guest results from your assigned programs will appear here.")}</tbody></table></div></section>
         <section class="panel staff-resident-assessments"><div class="panel-header"><div><p class="eyebrow">ASSIGNED RESIDENTS · READ ONLY</p><h2>Instructor-recorded assessment review</h2></div><span class="badge badge-blue">${residentEvaluations.length} results</span></div><div class="callout"><span>ⓘ</span><span>These are instructor-recorded rubric scores with rule-based suggestions, not AI-generated assessments. Staff can review assigned results; score editing and approval overrides remain Admin-controlled.</span></div><div class="table-wrap"><table><thead><tr><th>Resident / program</th><th>Scenario / date</th><th>Preparedness / response / teamwork</th><th>Safety / accuracy</th><th>Response time</th><th>Score / target</th><th>Instructor remarks &amp; suggestions</th></tr></thead><tbody>${residentEvaluationRows || emptyRow(7, "No resident assessments yet", "Assigned resident results appear after an Admin records an evaluation.")}</tbody></table></div></section>
         <section class="panel staff-resident-assessments"><div class="panel-header"><div><p class="eyebrow">KABALIKAT AI · PRACTICE RUBRIC</p><h2>Automated practice assessments</h2></div><span class="badge badge-blue">${data.aiAssessments.length} results</span></div><p class="panel-note">The score is calculated by a transparent rubric; Gemini is used only for the narrative. It is not a validated machine-learning model. Results are visible only for residents assigned to your sessions.</p><div class="table-wrap"><table><thead><tr><th>Resident / hazard</th><th>Accuracy</th><th>Response</th><th>Procedure</th><th>Overall</th><th>Learning gaps &amp; feedback</th></tr></thead><tbody>${aiAssessmentRows || emptyRow(6, aiAssessmentsUnavailable ? "AI assessment storage is not installed" : "No assigned practice assessments", aiAssessmentsUnavailable ? "Apply the KABALIKAT AI migration to enable this review." : "Resident practice results will appear after a scored scenario.")}</tbody></table></div></section>
         <section class="panel staff-knowledge-gaps"><div class="panel-header"><div><p class="eyebrow">INSTRUCTOR RUBRIC TRENDS</p><h2>Follow-up learning areas</h2></div><span class="badge badge-blue">${residentEvaluations.length} evaluated residents</span></div><p class="panel-note">Counts ratings below 3/5 across your assigned residents. Individual answer choices are not stored, so this is not question-level analytics or an AI finding.</p><div class="staff-gap-grid">${knowledgeGapMarkup}</div></section>
@@ -3314,7 +3767,7 @@
           <input type="hidden" name="id">
           <label>Title<input class="form-control" name="title" maxlength="140" required></label>
           <label>Message<textarea class="form-control" name="message" maxlength="3000" rows="5" required></textarea></label>
-          <fieldset><legend>Target roles</legend><label><input type="checkbox" name="targetRoles" value="user"> Residents</label><label><input type="checkbox" name="targetRoles" value="staff"> Staff / Instructors</label><label><input type="checkbox" name="targetRoles" value="admin"> Admins</label></fieldset>
+          <fieldset><legend>Target roles</legend><label><input type="checkbox" name="targetRoles" value="user"> Residents</label><label><input type="checkbox" name="targetRoles" value="guest"> Guests / Non-Residents</label><label><input type="checkbox" name="targetRoles" value="staff"> Staff / Instructors</label><label><input type="checkbox" name="targetRoles" value="admin"> Admins</label></fieldset>
           <label>Optional expiry<input class="form-control" name="expiresAt" type="datetime-local"></label>
           <label class="inline-checkbox"><input type="checkbox" name="published"> Publish immediately</label>
           <div class="form-actions"><button class="button button-primary" type="submit">Save announcement</button><button class="button button-secondary" type="reset">Clear form</button></div>
@@ -3344,7 +3797,7 @@
   }
   async function saveAnnouncement(form) {
     const formData = new FormData(form);
-    const roles = formData.getAll("targetRoles").filter(role => ["user", "staff", "admin"].includes(String(role)));
+    const roles = formData.getAll("targetRoles").filter(role => ["user", "guest", "staff", "admin"].includes(String(role)));
     if (!roles.length) {
       showToast("Select at least one target role.", true);
       return;
@@ -3492,12 +3945,12 @@
     }
     const seedAction = Object.values(data).every(records => records.length === 0)
       ? `<button class="button button-secondary" data-action="seed-demo">Load demo records</button>` : "";
-    content.innerHTML = `${pageHeader("ADMIN", pageTitles.users, "Review accounts and activity, assign User, Staff, or Admin access, and invite new accounts.", `${seedAction}<button class="button button-primary" data-action="show-invite">＋ Invite account</button>`)}
-      <div class="callout"><span>ⓘ</span><span>Username is the account's saved full name. Staff accounts are instructor accounts and can update only programs assigned to them. Active / Inactive is a display status only and does not block sign-in. Account changes require your Admin password. “Active now” means the signed-in workspace was recently open in a visible browser tab.</span></div>
+    content.innerHTML = `${pageHeader("ADMIN", pageTitles.users, "Review pending registrations against official records, assign Resident or Guest access, and manage invited accounts.", `${seedAction}<button class="button button-primary" data-action="show-invite">＋ Invite account</button>`)}
+      <div class="callout"><span>ⓘ</span><span>Only authorized Admins should verify residency against official Barangay Cainta records. Do not rely on a name alone: a missing match is not proof of non-residency, and uncertain or incomplete cases must remain Pending Verification. Do not request government ID or upload or publish resident lists. Username is the account's saved full name. Staff accounts can update only assigned programs. Active / Inactive is display-only; account changes require your Admin password.</span></div>
       <form class="inline-invite hidden" id="invite-admin-form"><div class="form-field"><label for="invite-name">Full name</label><input class="form-control" id="invite-name" name="fullName" maxlength="100" required></div><div class="form-field"><label for="invite-email">Email address</label><input class="form-control" id="invite-email" name="email" type="email" maxlength="150" required></div><div class="form-field"><label for="invite-role">Account role</label><select class="form-control" id="invite-role" name="role" required><option value="staff" selected>Staff / Instructor</option><option value="user">Resident</option><option value="admin">Admin</option></select></div><button class="button button-primary" type="submit">Send secure invitation</button><button class="button button-secondary" type="button" data-action="hide-invite">Cancel</button></form>
       <section class="panel"><div class="panel-header"><h2>Workspace accounts</h2><span class="badge badge-blue">Admin only</span></div>
         <div class="account-filters"><input class="form-control" type="search" data-account-search placeholder="Search by username or email" aria-label="Search accounts by username or email">
-          <select class="form-control" data-account-filter="role" aria-label="Filter accounts by role"><option value="">All roles</option><option value="pending">Pending</option><option value="user">Resident</option><option value="staff">Staff / Instructor</option><option value="admin">Admin</option></select>
+          <select class="form-control" data-account-filter="role" aria-label="Filter accounts by role"><option value="">All roles</option><option value="pending">Pending Verification</option><option value="user">Resident</option><option value="guest">Guest / Non-Resident</option><option value="staff">Staff / Instructor</option><option value="admin">Admin</option></select>
           <select class="form-control" data-account-filter="status" aria-label="Filter accounts by status"><option value="">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option></select></div>
         <div class="table-wrap"><table><thead><tr><th>Username</th><th>Email</th><th>Role</th><th>Account status</th><th>Last activity</th><th>Joined</th><th>Actions</th></tr></thead><tbody><tr><td colspan="7"><div class="empty-state">Loading workspace accounts…</div></td></tr></tbody></table></div></section>`;
     const { data: users, error } = await supabaseClient.from("user_profiles")
@@ -3513,7 +3966,7 @@
     tbody.innerHTML = users.map(user => `<tr data-account-row data-account-search="${escapeHTML(`${user.full_name || ""} ${user.email}`.toLowerCase())}" data-account-role="${escapeHTML(user.role)}" data-account-state="${user.account_status === "inactive" ? "inactive" : "active"}">
       <td class="primary-cell">${escapeHTML(user.full_name || "—")}${user.id === currentProfile.id ? '<span class="secondary-cell">You</span>' : ""}</td>
       <td>${escapeHTML(user.email)}</td>
-      <td><div class="account-role-editor"><select class="form-control role-select" data-role-user="${escapeHTML(user.id)}" data-original-role="${escapeHTML(user.role)}" aria-label="Role for ${escapeHTML(user.email)}"${user.id === currentProfile.id ? " disabled" : ""}><option value="pending"${user.role === "pending" ? " selected" : ""}>Pending</option><option value="user"${user.role === "user" ? " selected" : ""}>Resident</option><option value="staff"${user.role === "staff" ? " selected" : ""}>Staff / Instructor</option><option value="admin"${user.role === "admin" ? " selected" : ""}>Admin</option></select><button class="button button-secondary account-role-save" type="button" data-action="save-account-role" data-account-id="${escapeHTML(user.id)}" data-account-email="${escapeHTML(user.email)}" data-original-role="${escapeHTML(user.role)}" aria-label="Save role for ${escapeHTML(user.email)}" disabled>Save</button></div></td>
+      <td><div class="account-role-editor"><select class="form-control role-select" data-role-user="${escapeHTML(user.id)}" data-original-role="${escapeHTML(user.role)}" aria-label="Role for ${escapeHTML(user.email)}"${user.id === currentProfile.id ? " disabled" : ""}><option value="pending"${user.role === "pending" ? " selected" : ""}>Pending Verification</option><option value="user"${user.role === "user" ? " selected" : ""}>Resident</option><option value="guest"${user.role === "guest" ? " selected" : ""}>Guest / Non-Resident</option><option value="staff"${user.role === "staff" ? " selected" : ""}>Staff / Instructor</option><option value="admin"${user.role === "admin" ? " selected" : ""}>Admin</option></select><button class="button button-secondary account-role-save" type="button" data-action="save-account-role" data-account-id="${escapeHTML(user.id)}" data-account-email="${escapeHTML(user.email)}" data-original-role="${escapeHTML(user.role)}" aria-label="Save role for ${escapeHTML(user.email)}" disabled>Save</button></div></td>
       <td><select class="form-control account-status-select" data-account-status="${escapeHTML(user.id)}" data-original-status="${user.account_status === "inactive" ? "inactive" : "active"}" aria-label="Account status for ${escapeHTML(user.email)}"><option value="active"${user.account_status !== "inactive" ? " selected" : ""}>Active</option><option value="inactive"${user.account_status === "inactive" ? " selected" : ""}>Inactive</option></select></td>
       <td><span class="account-activity" data-account-activity="${escapeHTML(user.id)}"><span class="account-activity-dot"></span><span class="account-activity-label"></span></span></td>
       <td>${formatDate(user.created_at?.slice(0, 10))}</td>
@@ -3567,7 +4020,7 @@
       submit.classList.add("button-danger");
     } else {
       title.textContent = "Confirm role change";
-      description.textContent = `Change ${action.email}'s role to ${roleLabel(action.role)}? The new permissions take effect immediately. Enter your Admin password to confirm.`;
+      description.textContent = `Change ${action.email}'s role to ${roleLabel(action.role)}? For Resident or Guest access, first verify official records; leave uncertain cases Pending Verification. The new permissions take effect immediately. Enter your Admin password to confirm.`;
       submit.textContent = "Confirm and save";
       submit.classList.remove("button-danger");
     }
@@ -3706,6 +4159,12 @@
       window.history.replaceState(null, "", `#${currentPage}`);
     }
     if (currentPage === "dashboard") content.innerHTML = renderDashboard();
+    if (currentPage === "guest-programs") renderGuestPrograms();
+    if (currentPage === "guest-learning") renderGuestLearning();
+    if (currentPage === "guest-simulations") renderGuestSimulations();
+    if (currentPage === "guest-participation") renderGuestParticipation();
+    if (currentPage === "guest-certificates") renderGuestCertificates();
+    if (currentPage === "guest-feedback") renderGuestFeedback();
     if (currentPage === "my-sessions") renderMySessions();
     if (currentPage === "my-performance") renderMyPerformance();
     if (currentPage === "browse-drills") renderBrowseDrills();
@@ -3739,6 +4198,7 @@
         { key: "title", label: "Program name", required: true, full: true, max: 100 },
         { key: "disasterType", label: "Disaster type", type: "select", options: ["Earthquake", "Fire", "Flood", "Typhoon", "General preparedness", "Other"], required: true },
         { key: "type", label: "Training focus", type: "select", options: ["Emergency response", "First aid", "Evacuation", "General preparedness", "Other", "Earthquake", "Flood", "Fire", "Typhoon"], required: true },
+        { key: "guestAccess", label: "Guest applications", type: "select", options: ["Closed", "Open to Guest applicants"], required: true },
         { key: "instructorId", label: "Assigned instructor", type: "instructor" },
         { key: "date", label: "Date", type: "date", required: true },
         { key: "time", label: "Start time", type: "time", required: true },
@@ -3769,7 +4229,8 @@
         { key: "decisionOptions", label: "Decision options (one per line)", type: "textarea", full: true, max: 1000 },
         { key: "decisionConsequences", label: "Consequences (one per option, same order)", type: "textarea", full: true, max: 1500 },
         { key: "correctDecision", label: "Correct decision (must match one option)", type: "textarea", full: true, max: 250 },
-        { key: "decisionFeedback", label: "Decision feedback / explanation", type: "textarea", full: true, max: 1000 }
+        { key: "decisionFeedback", label: "Decision feedback / explanation", type: "textarea", full: true, max: 1000 },
+        { key: "guestAccess", label: "Guest simulation access", type: "select", options: ["Closed", "Open to Guest applicants"], required: true }
       ]
     },
     participants: {
@@ -3934,7 +4395,11 @@
     }
     else if (field.type === "select" || ["program", "feedbackProgram", "scenario", "participant", "instructor"].includes(field.type)) {
       const options = optionsFor(field);
-      const selectedValue = field.key === "published" ? (value === true || value === "Published" ? "Published" : "Draft") : value;
+      const selectedValue = field.key === "published"
+        ? (value === true || value === "Published" ? "Published" : "Draft")
+        : field.key === "guestAccess"
+          ? (value === true || value === "Open to Guest applicants" ? "Open to Guest applicants" : "Closed")
+          : value;
       control = `<select ${common}><option value="">Select ${escapeHTML(field.label.toLowerCase())}</option>${options.map(([key, label]) => `<option value="${escapeHTML(key)}"${String(selectedValue) === String(key) ? " selected" : ""}>${escapeHTML(label)}</option>`).join("")}</select>`;
     } else {
       const type = field.type === "score" ? "number" : field.type || "text";
@@ -4018,7 +4483,10 @@
     form.dataset.collection = collection;
     const operationType = record?.operationType || pendingStaffOperationType;
     const sourceFields = collection === "staffActivities" ? staffActivityFields(operationType) : schema.fields;
-    const fields = sourceFields.filter(field => field.type !== "instructor" || canManageWorkspace());
+    const fields = sourceFields.filter(field =>
+      (field.type !== "instructor" || canManageWorkspace()) &&
+      (field.key !== "guestAccess" || canManageWorkspace())
+    );
     const defaults = record || (collection === "staffActivities" ? { operationType } : {});
     document.getElementById("modal-fields").innerHTML = fields.map(field => fieldHTML(field, defaults[field.key])).join("");
     if (collection === "materials") {
@@ -4161,6 +4629,8 @@
         record[field.key] = number;
       } else if (collection === "materials" && field.key === "published") {
         record[field.key] = value === "Published";
+      } else if (["programs", "scenarios"].includes(collection) && field.key === "guestAccess") {
+        record[field.key] = value === "Open to Guest applicants";
       } else {
         record[field.key] = value;
       }
@@ -5181,6 +5651,52 @@
     if (button.dataset.action === "complete-resident-lesson") {
       if (isResident()) void completeResidentLesson(button.dataset.lessonId);
     }
+    if (button.dataset.action === "apply-guest-program") {
+      if (isGuest()) void applyForGuestProgram(button.dataset.programId);
+    }
+    if (button.dataset.action === "complete-guest-lesson") {
+      if (isGuest()) void completeGuestLesson(button.dataset.lessonId);
+    }
+    if (button.dataset.action === "start-guest-simulation") {
+      if (!isGuest()) return;
+      const simulationForm = button.closest(".guest-simulation-form");
+      if (!simulationForm) return;
+      simulationForm.dataset.startedAt = String(Date.now());
+      simulationForm.dataset.procedureSequence = "";
+      simulationForm.querySelector("[name='selectedOption']").disabled = false;
+      simulationForm.querySelectorAll("[data-action='record-guest-procedure']").forEach(step => { step.disabled = false; });
+      simulationForm.querySelector("[data-action='submit-guest-simulation']").disabled = false;
+      simulationForm.querySelector("[data-guest-simulation-status]").textContent = "Simulation started. Choose your decision and record the procedure steps.";
+      button.disabled = true;
+      button.textContent = "Simulation in progress";
+    }
+    if (button.dataset.action === "record-guest-procedure") {
+      if (!isGuest()) return;
+      const simulationForm = button.closest(".guest-simulation-form");
+      const stepIndex = Number(button.dataset.stepIndex);
+      if (!simulationForm || !simulationForm.dataset.startedAt || !Number.isInteger(stepIndex)) return;
+      const sequence = String(simulationForm.dataset.procedureSequence || "").split(",").filter(Boolean);
+      if (sequence.includes(String(stepIndex))) return;
+      sequence.push(String(stepIndex));
+      simulationForm.dataset.procedureSequence = sequence.join(",");
+      button.disabled = true;
+      button.classList.add("is-selected");
+    }
+    if (button.dataset.action === "submit-guest-simulation") {
+      if (isGuest()) void submitGuestSimulation(button.closest(".guest-simulation-form"));
+    }
+    if (button.dataset.action === "review-guest-application") {
+      void reviewGuestApplication(button.dataset.applicationId, button.dataset.status);
+    }
+    if (button.dataset.action === "issue-guest-certificate") {
+      void issueGuestCertificate(button.dataset.applicationId);
+    }
+    if (button.dataset.action === "print-guest-certificate") {
+      if (isGuest()) printGuestCertificate(button.dataset.verificationCode);
+    }
+    if (button.dataset.action === "email-guest-certificate") {
+      if (isGuest()) void emailGuestCertificate(button.dataset.verificationCode);
+    }
     if (button.dataset.action === "print-certificate") {
       if (isResident()) printResidentCertificate(button.dataset.reference);
     }
@@ -5387,6 +5903,38 @@
     }
   });
   content.addEventListener("submit", async event => {
+    if (event.target.matches("[data-guest-feedback-form]")) {
+      event.preventDefault();
+      if (!isGuest()) {
+        showToast("Guest accounts can submit only Guest feedback.", true);
+        return;
+      }
+      const formData = new FormData(event.target);
+      const category = String(formData.get("category") || "");
+      const comment = String(formData.get("comment") || "").trim();
+      const rating = Number(formData.get("rating"));
+      const programId = String(formData.get("programId") || "") || null;
+      if (!["Training material", "Simulation realism", "Platform usability", "Suggestion"].includes(category) ||
+          !Number.isInteger(rating) || rating < 1 || rating > 5 || !comment || comment.length > 1000) {
+        showToast("Choose a feedback category and 1–5 star rating, and enter a comment under 1,000 characters.", true);
+        return;
+      }
+      try {
+        const { error } = await supabaseClient.rpc("submit_guest_feedback", {
+          p_program_id: programId,
+          p_category: category,
+          p_rating: rating,
+          p_comment: comment
+        });
+        if (error) throw error;
+        await reloadWorkspaceData();
+        showToast("Thank you. Your feedback was saved to your Guest account.");
+      } catch (error) {
+        console.error("Unable to submit Guest feedback:", error);
+        showToast(`Feedback could not be submitted: ${error.message}`, true);
+      }
+      return;
+    }
     if (event.target.matches("[data-announcement-form]")) {
       event.preventDefault();
       if (!canManageWorkspace()) {
