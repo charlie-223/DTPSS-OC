@@ -118,6 +118,7 @@
   let staffProfiles = [];
   let workspaceNotificationTimer = null;
   let currentSession = null;
+  let pendingEmailMfaSession = null;
   let inviteSession = null;
   let invitationRedirect = false;
   let passwordRecovery = false;
@@ -1993,6 +1994,41 @@
     document.getElementById("auth-card").innerHTML = `<p class="eyebrow">${isRecovery ? "ACCOUNT RECOVERY" : "ACCOUNT INVITATION"}</p><h1>${isRecovery ? "Choose a new password" : "Accept your invitation"}</h1><p class="auth-description">Set your password, then sign in with your email and password.</p>
       <form class="auth-form" id="password-setup-form">${passwordField("new-password", "password", "New password", "new-password", 8)}${passwordField("confirm-password", "confirmPassword", "Confirm password", "new-password", 8)}${signupPasswordStrengthMarkup("new-password", "setup-password-strength")}<button class="button button-primary" type="submit">Set password and continue</button></form><div id="auth-feedback">${message ? `<p class="auth-message">${escapeHTML(message)}</p>` : ""}</div>`;
   }
+  function renderEmailMfaVerification(session, message = "", success = false) {
+    pendingEmailMfaSession = session;
+    const email = session?.user?.email || "your account email";
+    const card = document.getElementById("auth-card");
+    renderAuthCard(card, `<p class="eyebrow">SIGN-IN SECURITY</p><h1>Check your email</h1><p class="auth-description">Enter the 6-digit security code sent to <strong>${escapeHTML(email)}</strong>. The code expires in 5 minutes.</p>
+      <form class="auth-form" id="email-mfa-form">
+        <div class="form-field"><label for="email-mfa-code">Email security code</label><input class="form-control email-mfa-code" id="email-mfa-code" name="code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" required autofocus aria-describedby="email-mfa-code-hint"><small class="form-hint" id="email-mfa-code-hint">Check your inbox, including Spam or Junk.</small></div>
+        <button class="button button-primary auth-submit" type="submit">Verify and continue</button>
+      </form><div id="auth-feedback">${message ? `<p class="auth-message${success ? " success" : ""}" role="${success ? "status" : "alert"}">${escapeHTML(message)}</p>` : ""}</div>
+      <div class="email-mfa-actions"><button class="text-button" type="button" data-auth-action="email-mfa-resend">Send a new code</button><button class="text-button" type="button" data-auth-action="email-mfa-cancel">Cancel and sign out</button></div>`, "email-mfa");
+    document.getElementById("app-shell").classList.add("hidden");
+    document.getElementById("landing-page").classList.add("hidden");
+    document.getElementById("auth-shell").classList.remove("hidden");
+    updateKabalikatWidgetVisibility();
+    document.getElementById("email-mfa-code")?.focus();
+  }
+  async function invokeEmailMfa(action, code) {
+    const { data, error } = await supabaseClient.functions.invoke("email-mfa", {
+      body: { action, ...(code ? { code } : {}) }
+    });
+    if (error) {
+      let message = error.message || "Email security verification could not be completed.";
+      if (error.context instanceof Response) {
+        try {
+          const body = await error.context.json();
+          if (typeof body?.error === "string") message = body.error;
+        } catch (parseError) {
+          console.error("Unable to read email MFA error response:", parseError);
+        }
+      }
+      throw new Error(message);
+    }
+    if (!data || typeof data !== "object") throw new Error("The email security service returned an invalid response.");
+    return data;
+  }
   async function restoreOfflineWorkspace(userId) {
     if (!userId) return false;
     const snapshot = await window.OneCaintaOffline.loadSnapshot(userId);
@@ -2048,6 +2084,7 @@
       }
       if (event === "SIGNED_OUT") {
         window.OneCaintaOffline.clearRememberedUser();
+        pendingEmailMfaSession = null;
         stopWorkspaceActivityTracking();
         stopWorkspaceIdleTimeout();
         currentSession = null;
@@ -2273,8 +2310,34 @@
     }
   }
   async function openWorkspace(session) {
-    showPageLoader("Opening your One Cainta workspace...");
+    showPageLoader("Checking your sign-in security...");
     try {
+      let verification;
+      try {
+        verification = await invokeEmailMfa("status");
+        if (!verification.verified) {
+          const delivery = await invokeEmailMfa("send");
+          if (delivery.verified) {
+            pendingEmailMfaSession = null;
+            await startWorkspace(session);
+            return;
+          }
+          renderEmailMfaVerification(
+            session,
+            delivery.message || `A security code was sent to ${session.user.email}.`
+          );
+          return;
+        }
+      } catch (error) {
+        console.error("Email sign-in verification could not be prepared:", error);
+        renderEmailMfaVerification(
+          session,
+          error.message || "Could not send your security code. Try again."
+        );
+        return;
+      }
+      pendingEmailMfaSession = null;
+      showPageLoader("Opening your One Cainta workspace...");
       await startWorkspace(session);
     } finally {
       hidePageLoader();
@@ -5368,13 +5431,21 @@
     setProfileFeedback(feedbackId, "");
     try {
       const email = currentSession.user.email || currentProfile.email;
-      const { data: authResult, error: authError } = await supabaseClient.auth.signInWithPassword({
+      const config = readConfig();
+      if (!config) throw new Error("The Supabase connection settings could not be loaded.");
+      const passwordVerifier = window.supabase.createClient(config.url, config.anonKey, {
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
+      });
+      const { error: authError } = await passwordVerifier.auth.signInWithPassword({
         email,
         password: currentPassword
       });
       if (authError) throw new Error(`Current password could not be verified: ${authError.message}`);
-      if (!authResult.session) throw new Error("Password verification did not return a session. Please sign in again.");
-      currentSession = authResult.session;
+      const { error: clearError } = await passwordVerifier.auth.signOut({ scope: "local" });
+      if (clearError) {
+        console.error("Unable to clear the temporary password verification session:", clearError);
+        throw new Error("The password was verified, but the temporary verification session could not be cleared. Please try again.");
+      }
       const { error } = await supabaseClient.auth.updateUser({ password: newPassword });
       if (error) throw error;
       event.target.reset();
@@ -6099,6 +6170,37 @@
       }
       return;
     }
+    if (event.target.id === "email-mfa-form") {
+      const code = String(formData.get("code") || "").trim();
+      const submitButton = event.target.querySelector('[type="submit"]');
+      if (!/^\d{6}$/.test(code)) {
+        authMessage("Enter the 6-digit code from your email.");
+        return;
+      }
+      if (!pendingEmailMfaSession) {
+        renderAuth("Your sign-in session expired. Please sign in again.");
+        return;
+      }
+      submitButton.disabled = true;
+      submitButton.textContent = "Verifying code...";
+      try {
+        const verification = await invokeEmailMfa("verify", code);
+        if (verification.verified !== true) {
+          authMessage("That code is incorrect or expired. Check your email and try again.");
+          return;
+        }
+        const session = pendingEmailMfaSession;
+        pendingEmailMfaSession = null;
+        await openWorkspace(session);
+      } catch (error) {
+        console.error("Email security code verification failed:", error);
+        authMessage(error.message || "Could not verify the email security code.");
+      } finally {
+        submitButton.disabled = false;
+        submitButton.textContent = "Verify and continue";
+      }
+      return;
+    }
     if (event.target.id === "signup-form") {
       const fullName = String(formData.get("fullName") || "").trim();
       const email = String(formData.get("email") || "").trim().toLowerCase();
@@ -6282,6 +6384,42 @@
       } finally {
         resendButton.disabled = false;
       }
+      return;
+    }
+    if (action === "email-mfa-resend") {
+      if (!pendingEmailMfaSession) {
+        renderAuth("Your sign-in session expired. Please sign in again.");
+        return;
+      }
+      const resendButton = event.target.closest("[data-auth-action]");
+      resendButton.disabled = true;
+      try {
+        const result = await invokeEmailMfa("send");
+        if (result.verified) {
+          const session = pendingEmailMfaSession;
+          pendingEmailMfaSession = null;
+          await openWorkspace(session);
+          return;
+        }
+        authMessage(result.message || "A new security code was sent to your email.");
+      } catch (error) {
+        console.error("Unable to resend the email security code:", error);
+        authMessage(error.message || "Could not send another security code.");
+      } finally {
+        resendButton.disabled = false;
+      }
+      return;
+    }
+    if (action === "email-mfa-cancel") {
+      const { error } = await supabaseClient.auth.signOut();
+      if (error) {
+        console.error("Unable to cancel the email MFA sign-in:", error);
+        authMessage(`Could not sign out: ${error.message}`);
+        return;
+      }
+      pendingEmailMfaSession = null;
+      authMode = "login";
+      renderAuth("You have been signed out.");
       return;
     }
     if (action === "login") {

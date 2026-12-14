@@ -7,9 +7,11 @@ const headers = {
 };
 
 function jsonResponse(status: number, body: Record<string, unknown>, origin: string) {
+  const responseHeaders = new Headers(headers);
+  if (origin) responseHeaders.set("Access-Control-Allow-Origin", origin);
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...headers, "Access-Control-Allow-Origin": origin },
+    headers: responseHeaders,
   });
 }
 
@@ -18,11 +20,6 @@ function getTokenClaims(token: string): Record<string, unknown> | null {
   if (!payload) return null;
   const base64 = payload.replace(/-/g, "+").replace(/_/g, "/");
   return JSON.parse(atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "=")));
-}
-
-function hasPasswordAuthentication(claims: Record<string, unknown>): boolean {
-  return Array.isArray(claims.amr)
-    && claims.amr.some(method => method && typeof method === "object" && (method as Record<string, unknown>).method === "password");
 }
 
 function createCode(): string {
@@ -47,11 +44,34 @@ async function hashCode(code: string, secret: string): Promise<string> {
   return Array.from(new Uint8Array(signature), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
+function base64Url(value: string): string {
+  const bytes = new TextEncoder().encode(value);
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function emailMessage(sender: string, recipient: string, code: string): string {
+  const html = `<div style="font-family:Arial,sans-serif;color:#233b4d;line-height:1.6"><p><strong>ONE CAINTA</strong></p><h2>Your sign-in security code</h2><p>Enter this code to finish signing in:</p><p style="font-size:30px;font-weight:700;letter-spacing:8px">${code}</p><p>This code expires in 5 minutes. If you did not try to sign in, you can ignore this email.</p></div>`;
+  const mime = [
+    `From: ${sender}`,
+    `To: ${recipient}`,
+    "Subject: Your One Cainta sign-in code",
+    "MIME-Version: 1.0",
+    'Content-Type: text/html; charset="UTF-8"',
+    "Content-Transfer-Encoding: 8bit",
+    "",
+    html,
+  ].join("\r\n");
+  return base64Url(mime);
+}
+
 Deno.serve(async request => {
   const origin = request.headers.get("origin") ?? "";
   const appOrigin = (Deno.env.get("APP_ORIGIN") ?? "").replace(/\/+$/, "");
   const allowedOrigins = new Set([
     appOrigin,
+    "https://one-cainta-dptss.netlify.app",
     "https://dtpss-oc.vercel.app",
     "http://localhost:8080",
     "http://127.0.0.1:8080",
@@ -64,7 +84,7 @@ Deno.serve(async request => {
     return new Response("ok", { headers: { ...headers, "Access-Control-Allow-Origin": origin } });
   }
   if (request.method !== "POST" || !allowedOrigins.has(origin)) {
-    return jsonResponse(403, { error: "Request origin or method is not allowed." }, origin);
+    return jsonResponse(403, { error: "Request origin or method is not allowed." }, allowedOrigins.has(origin) ? origin : "");
   }
 
   const authorization = request.headers.get("authorization");
@@ -97,7 +117,6 @@ Deno.serve(async request => {
   if (!sessionId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId)) {
     return jsonResponse(401, { error: "The account session is invalid. Sign in again." }, origin);
   }
-  const passwordAuthenticated = claims !== null && hasPasswordAuthentication(claims);
   const caller = createClient(supabaseUrl, anonKey, {
     global: { headers: { Authorization: authorization } },
     auth: { persistSession: false, autoRefreshToken: false },
@@ -112,9 +131,6 @@ Deno.serve(async request => {
   }
 
   if (body.action === "status") {
-    if (!passwordAuthenticated) {
-      return jsonResponse(200, { verified: false, passwordRequired: true }, origin);
-    }
     const { data: challenge, error } = await admin.from("email_mfa_challenges")
       .select("verified_at,expires_at")
       .eq("user_id", user.id)
@@ -128,16 +144,15 @@ Deno.serve(async request => {
     return jsonResponse(200, { verified }, origin);
   }
 
-  if (!passwordAuthenticated) {
-    return jsonResponse(403, { error: "Sign in with your email and password before verifying a security code." }, origin);
-  }
-
   if (body.action === "send") {
     const secret = Deno.env.get("MFA_OTP_SECRET");
-    const resendKey = Deno.env.get("RESEND_API_KEY");
-    const fromEmail = Deno.env.get("EMAIL_FROM");
-    if (!secret || secret.length < 32 || !resendKey || !fromEmail) {
-      console.error("Email MFA is missing MFA_OTP_SECRET, RESEND_API_KEY, or EMAIL_FROM.");
+    const gmailClientId = Deno.env.get("GMAIL_CLIENT_ID");
+    const gmailClientSecret = Deno.env.get("GMAIL_CLIENT_SECRET");
+    const gmailRefreshToken = Deno.env.get("GMAIL_REFRESH_TOKEN");
+    const gmailSender = Deno.env.get("GMAIL_SENDER");
+    if (!secret || secret.length < 32 || !gmailClientId || !gmailClientSecret ||
+        !gmailRefreshToken || !gmailSender || /[\r\n]/.test(gmailSender)) {
+      console.error("Email MFA is missing a strong MFA_OTP_SECRET or Gmail OAuth configuration.");
       return jsonResponse(500, { error: "Email security codes are not configured. Contact the site administrator." }, origin);
     }
 
@@ -166,36 +181,55 @@ Deno.serve(async request => {
       return jsonResponse(200, { verified: true }, origin);
     }
 
-    let message: Response;
+    let tokenResponse: Response;
     try {
-      message = await fetch("https://api.resend.com/emails", {
+      tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
         method: "POST",
-        headers: {
-          Authorization: "Bearer " + resendKey,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          from: fromEmail,
-          to: [user.email],
-          subject: "Your One Cainta sign-in code",
-          text: `Your One Cainta security code is ${code}. It expires in 5 minutes. If you did not try to sign in, you can ignore this email.`,
-          html: `<p>Your One Cainta security code is:</p><p style="font-size:28px;font-weight:700;letter-spacing:8px">${code}</p><p>This code expires in 5 minutes. If you did not try to sign in, you can ignore this email.</p>`,
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          client_id: gmailClientId,
+          client_secret: gmailClientSecret,
+          refresh_token: gmailRefreshToken,
+          grant_type: "refresh_token",
         }),
       });
     } catch (error) {
-      console.error("Unable to contact the email provider:", error);
-      const { error: cleanupError } = await admin.from("email_mfa_challenges")
-        .delete().eq("user_id", user.id).eq("session_id", sessionId);
-      if (cleanupError) console.error("Unable to clear unsent email MFA code:", cleanupError);
-      return jsonResponse(502, { error: "The email provider could not be reached. Try again." }, origin);
+      console.error("Unable to refresh the Gmail access token:", error);
+      return jsonResponse(502, { error: "Gmail authentication failed. Try again later." }, origin);
     }
-    if (!message.ok) {
-      const detail = await message.text();
-      console.error("Email provider rejected the MFA message:", message.status, detail);
-      const { error: cleanupError } = await admin.from("email_mfa_challenges")
-        .delete().eq("user_id", user.id).eq("session_id", sessionId);
-      if (cleanupError) console.error("Unable to clear unsent email MFA code:", cleanupError);
-      return jsonResponse(502, { error: "The security code could not be delivered. Check email configuration and try again." }, origin);
+    if (!tokenResponse.ok) {
+      console.error("Gmail OAuth token refresh failed with status:", tokenResponse.status);
+      return jsonResponse(502, { error: "Gmail authentication failed. Check the Gmail OAuth settings." }, origin);
+    }
+    let tokenResult: { access_token?: string };
+    try {
+      tokenResult = await tokenResponse.json();
+    } catch (error) {
+      console.error("Unable to read the Gmail OAuth response:", error);
+      return jsonResponse(502, { error: "Gmail did not return valid authentication data." }, origin);
+    }
+    if (!tokenResult.access_token) {
+      console.error("Gmail OAuth response did not contain an access token.");
+      return jsonResponse(502, { error: "Gmail did not issue an access token." }, origin);
+    }
+
+    let gmailResponse: Response;
+    try {
+      gmailResponse = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${tokenResult.access_token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ raw: emailMessage(gmailSender, user.email, code) }),
+      });
+    } catch (error) {
+      console.error("Unable to contact the Gmail API:", error);
+      return jsonResponse(502, { error: "Gmail could not be reached. Wait a minute and try again." }, origin);
+    }
+    if (!gmailResponse.ok) {
+      console.error("Gmail API rejected an email MFA message with status:", gmailResponse.status);
+      return jsonResponse(502, { error: "Gmail could not deliver the security code. Check the Gmail API and sender settings." }, origin);
     }
     return jsonResponse(200, { message: `A security code was sent to ${user.email}. It expires in 5 minutes.` }, origin);
   }

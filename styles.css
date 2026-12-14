@@ -370,6 +370,9 @@ button { cursor: pointer; }
 .auth-form .button { width: 100%; min-height: 43px; margin-top: 3px; }
 .password-input-wrap { position: relative; }
 .password-input-wrap .form-control { padding-right: 45px; }
+.email-mfa-code { font-size: 22px; font-variant-numeric: tabular-nums; letter-spacing: .35em; text-align: center; }
+.email-mfa-actions { display: flex; justify-content: space-between; gap: 12px; margin-top: 14px; }
+.email-mfa-actions .text-button { font-size: 12px; }
 .password-input-wrap input[type="password"]::-ms-reveal,
 .password-input-wrap input[type="password"]::-ms-clear { display: none; }
 .password-toggle { width: 38px; height: 38px; position: absolute; top: 50%; right: 3px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 6px; color: #71828f; background: transparent; transform: translateY(-50%); }
