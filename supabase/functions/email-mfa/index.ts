@@ -197,16 +197,22 @@ Deno.serve(async request => {
       console.error("Unable to refresh the Gmail access token:", error);
       return jsonResponse(502, { error: "Gmail authentication failed. Try again later." }, origin);
     }
-    if (!tokenResponse.ok) {
-      console.error("Gmail OAuth token refresh failed with status:", tokenResponse.status);
-      return jsonResponse(502, { error: "Gmail authentication failed. Check the Gmail OAuth settings." }, origin);
-    }
-    let tokenResult: { access_token?: string };
+    let tokenResult: { access_token?: string; error?: string; error_description?: string };
     try {
       tokenResult = await tokenResponse.json();
     } catch (error) {
       console.error("Unable to read the Gmail OAuth response:", error);
       return jsonResponse(502, { error: "Gmail did not return valid authentication data." }, origin);
+    }
+    if (!tokenResponse.ok) {
+      const oauthError = typeof tokenResult.error === "string" ? tokenResult.error : "unknown_error";
+      console.error("Gmail OAuth token refresh failed:", oauthError, tokenResponse.status);
+      const message = oauthError === "invalid_grant"
+        ? "Google rejected the saved Gmail authorization. The project owner must reconnect Gmail and update the OAuth refresh token in Supabase."
+        : oauthError === "invalid_client"
+          ? "Google rejected the Gmail OAuth client. The project owner must check the client ID and secret in Supabase."
+          : "Gmail authentication failed. The project owner must check the Gmail OAuth settings in Supabase.";
+      return jsonResponse(502, { error: message }, origin);
     }
     if (!tokenResult.access_token) {
       console.error("Gmail OAuth response did not contain an access token.");
@@ -228,8 +234,22 @@ Deno.serve(async request => {
       return jsonResponse(502, { error: "Gmail could not be reached. Wait a minute and try again." }, origin);
     }
     if (!gmailResponse.ok) {
-      console.error("Gmail API rejected an email MFA message with status:", gmailResponse.status);
-      return jsonResponse(502, { error: "Gmail could not deliver the security code. Check the Gmail API and sender settings." }, origin);
+      let gmailError = "";
+      try {
+        const detail = await gmailResponse.json();
+        gmailError = typeof detail?.error?.status === "string"
+          ? detail.error.status
+          : typeof detail?.error?.errors?.[0]?.reason === "string"
+            ? detail.error.errors[0].reason
+            : "";
+      } catch (error) {
+        console.error("Unable to read the Gmail API error response:", error);
+      }
+      console.error("Gmail API rejected an email MFA message:", gmailError || "unknown_error", gmailResponse.status);
+      const message = gmailResponse.status === 403
+        ? "Gmail denied permission to send the code. The project owner must check that the Gmail API is enabled and the OAuth grant includes gmail.send."
+        : "Gmail could not deliver the security code. The project owner must check the Gmail API and sender settings.";
+      return jsonResponse(502, { error: message }, origin);
     }
     return jsonResponse(200, { message: `A security code was sent to ${user.email}. It expires in 5 minutes.` }, origin);
   }
