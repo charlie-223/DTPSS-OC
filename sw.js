@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE_NAME = "one-cainta-shell-v49";
+const CACHE_NAME = "one-cainta-shell-v50";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -17,7 +17,8 @@ const APP_SHELL = [
   "./one-cainta-wordmark.png",
   "./cainta-login-background.jpg",
   "./icons/app-192.png",
-  "./icons/app-512.png"
+  "./icons/app-512.png",
+  "./icons/favicon.png"
 ];
 
 self.addEventListener("install", event => {
