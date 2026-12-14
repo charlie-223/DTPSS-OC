@@ -84,15 +84,22 @@ Deno.serve(async (request: Request) => {
     return jsonResponse(400, { error: message }, origin);
   }
 
-  const { error: roleError } = await adminClient.from("user_profiles")
-    .update({ role }).eq("id", invitation.user.id);
-  if (roleError) {
+  const { data: invitedProfile, error: roleError } = await adminClient.from("user_profiles")
+    .upsert({
+      id: invitation.user.id,
+      email: invitation.user.email ?? email,
+      full_name: fullName,
+      role,
+    }, { onConflict: "id" })
+    .select("id")
+    .single();
+  if (roleError || !invitedProfile) {
     const { error: cleanupError } = await adminClient.auth.admin.deleteUser(invitation.user.id);
     if (cleanupError) {
       console.error("Invitation profile setup failed and account cleanup failed:", cleanupError.message);
       return jsonResponse(500, { error: "The invitation could not be assigned the requested role. A project owner must remove the pending account." }, origin);
     }
-    console.error("Unable to assign role to invited account:", roleError.message);
+    console.error("Unable to assign role to invited account:", roleError?.message ?? "Profile not returned");
     return jsonResponse(500, { error: "The invitation could not be assigned the requested role. No account was created." }, origin);
   }
   const roleLabel = role === "staff" ? "Staff instructor" : role === "user" ? "User" : "Admin";
