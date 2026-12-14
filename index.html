@@ -14,10 +14,15 @@
     <script>
       try {
         const savedTheme = localStorage.getItem("one-cainta-theme");
-        document.documentElement.dataset.theme = savedTheme === "dark" ? "dark" : "light";
+        const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+        document.documentElement.dataset.theme = savedTheme === "dark" || savedTheme === "light"
+          ? savedTheme
+          : prefersDark ? "dark" : "light";
       } catch (error) {
         console.error("Unable to restore the color theme preference:", error);
-        document.documentElement.dataset.theme = "light";
+        document.documentElement.dataset.theme = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
+          ? "dark"
+          : "light";
       }
     </script>
   </head>

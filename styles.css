@@ -606,6 +606,7 @@ tbody tr:hover { background: #f8fbfa; }
 .simulation-feedback.is-correct { color: #18845d; }
 .simulation-feedback.is-incorrect { color: #a04444; }
 .program-browser-grid, .drill-browser-grid, .notification-list { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
+.program-browser-grid + .table-panel { margin-top: 16px; }
 .program-browser-card, .drill-browser-card, .notification-card { min-width: 0; padding: 18px; border: 1px solid #e6edef; border-radius: 12px; background: #fff; box-shadow: var(--shadow-sm); }
 .program-browser-card[hidden] { display: none; }
 .program-browser-meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: #788895; font-size: 10px; }
@@ -1384,6 +1385,13 @@ tbody tr { transition: background-color .18s ease; }
 
 html[data-theme="dark"] { color-scheme: dark; }
 html[data-theme="dark"] body { color: #d6e0e6; background: #101a22; }
+html[data-theme="dark"] .signed-out-screen { background: #101a22; }
+html[data-theme="dark"] .signed-out-card { border-color: #2b3b45; color: #d6e0e6; background: #17242d; box-shadow: 0 2px 8px #0005; }
+html[data-theme="dark"] .signed-out-card h1 { color: #edf3f6; }
+html[data-theme="dark"] .signed-out-message,
+html[data-theme="dark"] .signed-out-countdown,
+html[data-theme="dark"] .signed-out-sign-in { color: #a6b6c0; }
+html[data-theme="dark"] .signed-out-sign-in span { color: #91a5ff; }
 html[data-theme="dark"] .landing-page { color: #d6e0e6; background: #101a22; }
 html[data-theme="dark"] .landing-header,
 html[data-theme="dark"] .landing-notice,
