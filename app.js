@@ -1696,7 +1696,7 @@
         const remainder = String(seconds % 60).padStart(2, "0");
         passwordInput.disabled = true;
         submitButton.disabled = true;
-        feedback.innerHTML = `<p class="auth-message auth-lockout" role="status" aria-live="polite">Too many failed attempts. Try again in ${minutes}:${remainder}.</p>`;
+        feedback.innerHTML = `<p class="auth-message auth-lockout" role="status" aria-live="polite">Sign-in is temporarily paused. Try again in ${minutes}:${remainder}.</p>`;
         return true;
       }
       passwordInput.disabled = false;
@@ -6152,7 +6152,7 @@
             const state = recordFailedLogin(email);
             submitButton.disabled = false;
             if (state.lockedUntil > Date.now()) updateLoginLockUI();
-            else authMessage(`Invalid login credentials. Attempt ${state.failures} of ${LOGIN_MAX_ATTEMPTS}.`);
+            else authMessage("We couldn't sign you in. Check your email and password, or create an account.");
             return;
           }
           throw error;
