@@ -5,7 +5,7 @@
   const THEME_KEY = "one-cainta-theme";
   const LOGIN_ATTEMPT_KEY_PREFIX = "one-cainta-login-attempts:";
   const LOGIN_MAX_ATTEMPTS = 5;
-  const LOGIN_LOCK_DURATION_MS = 60_000;
+  const LOGIN_LOCK_DURATION_MS = 2 * 60_000;
   const LOGIN_ATTEMPT_WINDOW_MS = 15 * 60_000;
   const WORKSPACE_IDLE_TIMEOUT_MS = 5 * 60_000;
   const WORKSPACE_IDLE_WARNING_MS = 60_000;
@@ -1677,11 +1677,13 @@
     }
     const form = document.getElementById("login-form");
     const emailInput = document.getElementById("login-email");
+    const passwordInput = form?.querySelector("#login-password");
     const submitButton = form?.querySelector('[type="submit"]');
     const feedback = document.getElementById("auth-feedback");
-    if (!form || !emailInput || !submitButton || !feedback) return;
+    if (!form || !emailInput || !passwordInput || !submitButton || !feedback) return;
     const email = emailInput.value.trim().toLowerCase();
     if (!email) {
+      passwordInput.disabled = false;
       submitButton.disabled = false;
       return;
     }
@@ -1692,10 +1694,12 @@
         const seconds = Math.ceil(remaining / 1000);
         const minutes = String(Math.floor(seconds / 60)).padStart(2, "0");
         const remainder = String(seconds % 60).padStart(2, "0");
+        passwordInput.disabled = true;
         submitButton.disabled = true;
         feedback.innerHTML = `<p class="auth-message auth-lockout" role="status" aria-live="polite">Too many failed attempts. Try again in ${minutes}:${remainder}.</p>`;
         return true;
       }
+      passwordInput.disabled = false;
       submitButton.disabled = false;
       if (feedback.querySelector(".auth-lockout")) feedback.innerHTML = "";
       return false;
