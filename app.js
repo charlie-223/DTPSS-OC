@@ -3422,7 +3422,7 @@
     }).join("");
     content.innerHTML = `${pageHeader("MY TRAINING", "My Sessions", "See your enrolled training sessions and manage your registration.", `<button class="button button-primary" data-navigate="browse-drills">Browse drills</button>`)}
       <div class="callout"><span>ⓘ</span><span>Only residents whose attendance is marked Present by Staff can evaluate the instructor after the session is completed. Your certificate appears after the evaluation is submitted and you meet the passing score.</span></div>
-      <section class="panel table-panel"><div class="table-wrap"><table><thead><tr><th>Session</th><th>Disaster type</th><th>Date</th><th>Location</th><th>Enrollment</th><th>Action</th><th>Instructor evaluation</th></tr></thead><tbody>${rows || emptyRow(7, "No sessions yet", "Browse available training and enroll in a session.")}</tbody></table></div><div class="table-footer">${sessions.length} session${sessions.length === 1 ? "" : "s"}</div></section>`;
+      <section class="panel table-panel"><div class="table-wrap"><table class="resident-session-table"><thead><tr><th>Session</th><th>Disaster type</th><th>Date</th><th>Location</th><th>Enrollment</th><th>Action</th><th>Instructor evaluation</th></tr></thead><tbody>${rows || emptyRow(7, "No sessions yet", "Browse available training and enroll in a session.")}</tbody></table></div><div class="table-footer">${sessions.length} session${sessions.length === 1 ? "" : "s"}</div></section>`;
   }
   function renderMyPerformance() {
     const evaluations = userEvaluationRecords().slice().sort((a, b) => b.date.localeCompare(a.date));
