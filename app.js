@@ -1553,7 +1553,7 @@
       if (workspaceNotificationTimer !== null) window.clearInterval(workspaceNotificationTimer);
       workspaceNotificationTimer = null;
       data = emptyData();
-      showSignedOutScreen("Your session ended after 10 minutes of inactivity.");
+      showSignedOutScreen("Your session ended after 5 minutes of inactivity.");
     } catch (error) {
       signedOutScreenActive = false;
       console.error("Unable to end the idle workspace session:", error);
