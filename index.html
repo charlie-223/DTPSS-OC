@@ -405,14 +405,16 @@
           <button class="kabalikat-chat-close" id="kabalikat-chat-close" type="button" data-kabalikat-chat-close aria-label="Close KABALIKAT AI">×</button>
         </header>
         <div class="kabalikat-chat-body">
-          <p class="kabalikat-suggestions-title" data-kabalikat-copy="suggestionsTitle">Suggested questions</p>
-          <div class="kabalikat-suggestions" id="kabalikat-suggestions" role="group" aria-label="Suggested questions">
-            <button class="kabalikat-suggestion" type="button" data-kabalikat-suggestion="What should I pack in an emergency go-bag?">What should I pack in an emergency go-bag?</button>
-            <button class="kabalikat-suggestion" type="button" data-kabalikat-suggestion="What should I do during an earthquake?">What should I do during an earthquake?</button>
-            <button class="kabalikat-suggestion" type="button" data-kabalikat-suggestion="How can I prepare for floods or typhoons?">How can I prepare for floods or typhoons?</button>
-            <button class="kabalikat-suggestion" type="button" data-kabalikat-suggestion="How do I make a family emergency plan?">How do I make a family emergency plan?</button>
+          <div class="kabalikat-chatbox">
+            <p class="kabalikat-suggestions-title" data-kabalikat-copy="suggestionsTitle">Suggested questions</p>
+            <div class="kabalikat-suggestions" id="kabalikat-suggestions" role="group" aria-label="Suggested questions">
+              <button class="kabalikat-suggestion" type="button" data-kabalikat-suggestion="What should I pack in an emergency go-bag?">What should I pack in an emergency go-bag?</button>
+              <button class="kabalikat-suggestion" type="button" data-kabalikat-suggestion="What should I do during an earthquake?">What should I do during an earthquake?</button>
+              <button class="kabalikat-suggestion" type="button" data-kabalikat-suggestion="How can I prepare for floods or typhoons?">How can I prepare for floods or typhoons?</button>
+              <button class="kabalikat-suggestion" type="button" data-kabalikat-suggestion="How do I make a family emergency plan?">How do I make a family emergency plan?</button>
+            </div>
+            <div class="kabalikat-conversation" data-kabalikat-conversation aria-live="polite" aria-label="KABALIKAT AI conversation"></div>
           </div>
-          <div class="kabalikat-conversation" data-kabalikat-conversation aria-live="polite" aria-label="KABALIKAT AI conversation"></div>
           <form class="kabalikat-chat-form" id="kabalikat-chat-form" data-kabalikat-chat-form>
             <label for="kabalikat-chat-question" data-kabalikat-copy="questionLabel">What would you like to ask?</label>
             <textarea class="form-control" id="kabalikat-chat-question" name="question" maxlength="1000" required placeholder="Type your question here..."></textarea>

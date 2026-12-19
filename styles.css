@@ -911,8 +911,21 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   line-height: 1;
 }
 .kabalikat-chat-body { min-height: 0; flex: 1 1 auto; display: flex; flex-direction: column; justify-content: flex-end; overflow-y: auto; overscroll-behavior: contain; padding: 22px 15px 24px; }
+.kabalikat-chatbox {
+  min-height: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+  padding: 12px;
+  border: 1px solid #d5e1eb;
+  border-radius: 14px;
+  background: #f7f9fc;
+  box-shadow: inset 0 1px 2px #102a4309;
+}
 .kabalikat-suggestions-title { margin: 0 0 8px; color: #435668; font-size: 11px; font-weight: 800; }
-.kabalikat-suggestions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin-bottom: 12px; }
+.kabalikat-suggestions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin-bottom: 0; }
 .kabalikat-suggestions.has-chat { display: none; }
 .kabalikat-suggestion {
   min-height: 38px;
@@ -938,6 +951,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   padding: 4px 2px 12px;
   scrollbar-width: thin;
 }
+.kabalikat-conversation:not(:empty) { padding: 8px; border: 1px solid #e0e8ef; border-radius: 10px; background: #fff; }
 .kabalikat-conversation:empty { display: none; }
 .kabalikat-message {
   max-width: 86%;
@@ -1017,6 +1031,8 @@ html[data-theme="dark"] .kabalikat-nudge {
 }
 html[data-theme="dark"] .kabalikat-chat-panel { border-color: #344852; color: #d6e0e6; background: #17242d; }
 html[data-theme="dark"] .kabalikat-chat-header { background: linear-gradient(120deg, #153f73, #1b5d9e); }
+html[data-theme="dark"] .kabalikat-chatbox { border-color: #344852; background: #17242d; box-shadow: inset 0 1px 2px #00000020; }
+html[data-theme="dark"] .kabalikat-conversation:not(:empty) { border-color: #344852; background: #101a22; }
 html[data-theme="dark"] .kabalikat-suggestions-title,
 html[data-theme="dark"] .kabalikat-chat-form label { color: #bdcbd2; }
 html[data-theme="dark"] .kabalikat-suggestion {
