@@ -306,9 +306,7 @@ button { cursor: pointer; }
 .auth-story-note span { color: #81d3b4; font-size: 17px; }
 .auth-panel { width: min(470px,100%); justify-self: start; }
 .auth-brand { display: flex; align-items: center; gap: 11px; margin: 0 0 19px 2px; color: #f6fbfa; }
-.auth-brand strong, .auth-brand small { display: block; }
 .auth-brand strong { font: 800 19px Manrope,sans-serif; }
-.auth-brand small { margin-top: 3px; color: #adc1c7; font-size: 11px; }
 .brand-logo { width: 42px; height: 42px; flex: 0 0 auto; display: block; object-fit: contain; border-radius: 50%; background: #fff; box-shadow: 0 3px 12px #071d2b2b; }
 .auth-brand .brand-logo { width: 48px; height: 48px; }
 .auth-card { width: 100%; padding: clamp(24px,3vw,35px); border: 1px solid #ffffffa8; border-radius: 15px; color: #263746; background: #fff; box-shadow: 0 24px 80px #071d2b42,0 2px 8px #071d2b16; }

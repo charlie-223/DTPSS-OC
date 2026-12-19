@@ -551,7 +551,7 @@
           ? (guestNavLabels[page] || pageTitles[page])
           : profile.role === "staff" ? (staffNavLabels[page] || pageTitles[page]) : pageTitles[page];
     });
-    document.getElementById("user-identity").innerHTML = `<strong>${escapeHTML(profile.full_name || profile.email)}</strong><small>${roleLabel(profile.role)}${isCommunityUser ? " · Cainta resident account" : isGuestParticipant ? " · Limited access" : ""}</small>`;
+    document.getElementById("user-identity").innerHTML = `<strong>${escapeHTML(profile.full_name || profile.email)}</strong><small>${roleLabel(profile.role)}</small>`;
     document.getElementById("user-avatar").textContent = workspaceInitials(profile);
     document.getElementById("user-avatar").setAttribute("aria-label", `Account menu for ${profile.full_name || profile.email}`);
   }
