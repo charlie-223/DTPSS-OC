@@ -510,6 +510,8 @@ button { cursor: pointer; }
 .page-heading { min-width: 0; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: 26px; }
 .page-heading > div:first-child { min-width: 0; flex: 1 1 260px; }
 .page-heading > .button, .page-heading > div + .button { max-width: 100%; flex: 0 1 auto; }
+.field-report-header-actions { min-width: 0; display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; }
+.field-report-primary-actions, .field-report-export-actions { min-width: 0; display: flex; flex-wrap: wrap; gap: 10px; }
 .eyebrow { margin: 0 0 7px; color: #168078; font-size: 10px; font-weight: 700; letter-spacing: 1.35px; }
 h1, h2, h3, p { margin-top: 0; }
 h1, h2, h3 { font-family: Manrope, "Segoe UI", sans-serif; }
@@ -1060,6 +1062,12 @@ html[data-theme="dark"] .kabalikat-chat-disclaimer { color: #9baab3; }
 .install-help-close { width: 34px; height: 34px; border: 0; border-radius: 9px; color: #5c7180; background: #f1f5f6; font-size: 24px; line-height: 1; }
 .install-help-description { margin: 17px 0 10px; color: #5b6f7d; font-size: 13px; line-height: 1.6; }
 .install-help-steps { display: grid; gap: 9px; margin: 0; padding-left: 21px; color: #314b5d; font-size: 13px; line-height: 1.55; }
+html[data-theme="dark"] .install-help-dialog { border-color: #2b3b45; color: #d6e0e6; background: #17242d; }
+html[data-theme="dark"] .install-help-heading h2 { color: #e5edf1; }
+html[data-theme="dark"] .install-help-description { color: #a6b6c0; }
+html[data-theme="dark"] .install-help-steps { color: #c2d0d7; }
+html[data-theme="dark"] .install-help-close { color: #c6d3da; background: #293943; }
+html[data-theme="dark"] .install-help-close:hover { background: #344852; }
 .offline-conflicts-dialog { width: min(760px, calc(100% - 32px)); max-height: min(86vh, 760px); padding: 22px; border: 1px solid #e3e9ed; border-radius: 16px; color: #263c4c; background: #fff; box-shadow: 0 24px 70px #102a4340; overflow: auto; }
 .offline-conflicts-dialog::backdrop { background: #102a4380; backdrop-filter: blur(3px); }
 .offline-conflicts-list { display: grid; gap: 14px; }
@@ -1625,30 +1633,24 @@ html[data-theme="dark"] .toast[style*="255, 245, 244"] { border-color: #573b3a; 
 @supports (view-transition-name: root) {
   @media (prefers-reduced-motion: no-preference) {
     ::view-transition-old(root) {
-      animation: theme-zoom-out 1s ease-in-out both;
+      animation: theme-fade-out .2s ease-out both;
     }
     ::view-transition-new(root) {
-      animation: theme-zoom-in 1.65s cubic-bezier(.2,.65,.25,1) both;
+      animation: theme-reveal .65s cubic-bezier(.2,.75,.25,1) both;
     }
-    @keyframes theme-zoom-out {
-      to { opacity: 0; transform: scale(1.025); }
+    @keyframes theme-fade-out {
+      to { opacity: .35; }
     }
-    @keyframes theme-zoom-in {
-      from {
-        clip-path: circle(0 at var(--theme-transition-x,50vw) var(--theme-transition-y,50vh));
-        transform: scale(.97);
-      }
-      to {
-        clip-path: circle(200vmax at var(--theme-transition-x,50vw) var(--theme-transition-y,50vh));
-        transform: scale(1);
-      }
+    @keyframes theme-reveal {
+      from { clip-path: circle(0 at var(--theme-transition-x,50vw) var(--theme-transition-y,50vh)); }
+      to { clip-path: circle(200vmax at var(--theme-transition-x,50vw) var(--theme-transition-y,50vh)); }
     }
   }
 }
 
 @media (prefers-reduced-motion: no-preference) {
   body, .landing-page, .landing-module, .auth-card, .main-area, .topbar, .panel, .stat-card, .action-card, .modal {
-    transition: background-color .85s ease,color .85s ease,border-color .85s ease;
+    transition: background-color .28s ease,color .28s ease,border-color .28s ease;
   }
 }
 

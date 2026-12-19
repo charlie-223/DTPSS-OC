@@ -205,12 +205,26 @@
       };
       themeToggleButtons.forEach(button => {
         button.addEventListener("click", () => {
-          try {
-            const currentTheme = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
-            const nextTheme = currentTheme === "dark" ? "light" : "dark";
+          const currentTheme = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+          const nextTheme = currentTheme === "dark" ? "light" : "dark";
+          const bounds = button.getBoundingClientRect();
+          document.documentElement.style.setProperty("--theme-transition-x", `${bounds.left + bounds.width / 2}px`);
+          document.documentElement.style.setProperty("--theme-transition-y", `${bounds.top + bounds.height / 2}px`);
+          const applyTheme = () => {
             document.documentElement.dataset.theme = nextTheme;
-            localStorage.setItem("one-cainta-theme", nextTheme);
             updateThemeToggleIcons(nextTheme);
+            try {
+              localStorage.setItem("one-cainta-theme", nextTheme);
+            } catch (error) {
+              console.error("Unable to save the color theme preference:", error);
+            }
+          };
+          try {
+            if (document.startViewTransition && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+              document.startViewTransition(applyTheme);
+            } else {
+              applyTheme();
+            }
           } catch (error) {
             console.error("Unable to update the color theme preference:", error);
           }
