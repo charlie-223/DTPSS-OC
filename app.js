@@ -13,7 +13,7 @@
     url: "https://sybjlkqrrkhxbfdumxuh.supabase.co",
     anonKey: "sb_publishable_fhHfvg4dZ0eRtRzP6ERG4Q_S95kzFkT"
   });
-  const AUTH_REDIRECT_URL = `${window.location.origin}/`;
+  const AUTH_REDIRECT_URL = "https://caintadptss.publicsafetyandsecurity.com/";
   const SIGNUP_CONFIRMATION_REDIRECT_URL = AUTH_REDIRECT_URL;
   const pageTitles = {
     dashboard: "Dashboard",
