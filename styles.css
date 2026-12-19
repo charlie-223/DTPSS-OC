@@ -911,7 +911,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   line-height: 1;
 }
 .kabalikat-chat-body { min-height: 0; flex: 1 1 auto; display: flex; flex-direction: column; justify-content: flex-end; overflow-y: auto; overscroll-behavior: contain; padding: 22px 15px 24px; }
-.kabalikat-chat-intro { margin: 0 0 13px; color: #556776; font-size: 12px; line-height: 1.55; }
 .kabalikat-suggestions-title { margin: 0 0 8px; color: #435668; font-size: 11px; font-weight: 800; }
 .kabalikat-suggestions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin-bottom: 12px; }
 .kabalikat-suggestions.has-chat { display: none; }
@@ -964,6 +963,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   text-transform: uppercase;
 }
 .kabalikat-message p { margin: 0; }
+.kabalikat-analytics-figure { width: 100%; margin: 7px 0 0; }
+.kabalikat-analytics-figure figcaption { margin-bottom: 5px; font-size: 11px; font-weight: 800; }
+.kabalikat-analytics-figure svg { display: block; width: 100%; height: auto; overflow: visible; font: 9px/1.2 "Segoe UI", sans-serif; }
+.kabalikat-analytics-figure svg text { fill: currentColor; }
+.kabalikat-chart-grid { stroke: #dce5eb; stroke-width: 1; }
+.kabalikat-chart-bar { fill: #3478bd; }
 .kabalikat-message-user {
   align-self: flex-end;
   border-bottom-right-radius: 4px;
@@ -1012,7 +1017,6 @@ html[data-theme="dark"] .kabalikat-nudge {
 }
 html[data-theme="dark"] .kabalikat-chat-panel { border-color: #344852; color: #d6e0e6; background: #17242d; }
 html[data-theme="dark"] .kabalikat-chat-header { background: linear-gradient(120deg, #153f73, #1b5d9e); }
-html[data-theme="dark"] .kabalikat-chat-intro,
 html[data-theme="dark"] .kabalikat-suggestions-title,
 html[data-theme="dark"] .kabalikat-chat-form label { color: #bdcbd2; }
 html[data-theme="dark"] .kabalikat-suggestion {
@@ -1024,6 +1028,8 @@ html[data-theme="dark"] .kabalikat-suggestion:hover { border-color: #5a82b5; bac
 html[data-theme="dark"] .kabalikat-chat-form { border-color: #344852; }
 html[data-theme="dark"] .kabalikat-message-label { color: #9fb0ba; }
 html[data-theme="dark"] .kabalikat-message-assistant { border-color: #344852; color: #d6e0e6; background: #101a22; }
+html[data-theme="dark"] .kabalikat-chart-grid { stroke: #425461; }
+html[data-theme="dark"] .kabalikat-chart-bar { fill: #64a7e6; }
 html[data-theme="dark"] .kabalikat-message-user { color: #fff; background: #2766ad; }
 html[data-theme="dark"] .kabalikat-message-user .kabalikat-message-label { color: #dceaff; }
 html[data-theme="dark"] .kabalikat-typing-dots i { background: #9db3aa; }

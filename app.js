@@ -179,7 +179,6 @@
   const kabalikatLanguageCopy = {
     en: {
       title: "Preparedness & safety",
-      intro: "Ask about disaster preparedness in English.",
       languageLabel: "Response language",
       suggestionsTitle: "Suggested questions",
       suggestionsLabel: "Suggested questions",
@@ -200,7 +199,6 @@
     },
     fil: {
       title: "Paghahanda at kaligtasan",
-      intro: "Magtanong tungkol sa kahandaan sa sakuna. Maaari kang mag-type sa Filipino o English.",
       languageLabel: "Wika ng sagot",
       suggestionsTitle: "Mga mungkahing tanong",
       suggestionsLabel: "Mga mungkahing tanong",
@@ -2806,6 +2804,114 @@
     kabalikatConversation.scrollTop = kabalikatConversation.scrollHeight;
     return bubble;
   }
+  function appendPersonalAnalyticsCharts(bubble, analytics) {
+    if (!bubble || !analytics || !analytics.assessmentCount || !Array.isArray(analytics.trend) || !analytics.trend.length) return;
+    const language = currentKabalikatLanguage();
+    const labels = language === "fil"
+      ? { trend: "Pagbabago ng mga score kada simulation", gaps: "Mga dapat pang sanayin", readiness: "Mga antas ng kahandaan", hazards: "Average na score ayon sa sakuna", accuracy: "Katumpakan", response: "Bilis ng pagtugon", procedure: "Pagsunod sa proseso", overall: "Kabuuan", readinessNames: ["Kailangan pang pagbutihin", "May kakayahan", "Handa sa sakuna"], gapNames: ["Katumpakan ng desisyon", "Bilis ng pagtugon", "Pagsunod sa proseso"] }
+      : { trend: "Scores across simulations", gaps: "Areas to practice", readiness: "Readiness classifications", hazards: "Average score by hazard", accuracy: "Accuracy", response: "Response", procedure: "Procedure", overall: "Overall", readinessNames: ["Need Improvement", "Competent", "Disaster-Ready"], gapNames: ["Decision accuracy", "Response time", "Procedural adherence"] };
+    const svgNS = "http://www.w3.org/2000/svg";
+    const makeSvg = (name, attributes) => {
+      const element = document.createElementNS(svgNS, name);
+      Object.entries(attributes).forEach(([key, value]) => element.setAttribute(key, String(value)));
+      return element;
+    };
+    const addFigure = (title, description, draw) => {
+      const figure = document.createElement("figure");
+      figure.className = "kabalikat-analytics-figure";
+      const caption = document.createElement("figcaption");
+      caption.textContent = title;
+      const svg = makeSvg("svg", { viewBox: "0 0 360 220", role: "img", "aria-label": description, focusable: "false" });
+      draw(svg);
+      figure.append(caption, svg);
+      bubble.append(figure);
+    };
+    const addText = (svg, x, y, text, anchor) => {
+      const element = makeSvg("text", { x, y, "text-anchor": anchor || "start" });
+      element.textContent = text;
+      svg.append(element);
+    };
+    const colors = { accuracy: "#3178c6", response: "#b36a00", procedure: "#2b9676", overall: "#8b63bd" };
+    const series = [
+      { key: "accuracy", label: labels.accuracy, color: colors.accuracy },
+      { key: "response", label: labels.response, color: colors.response },
+      { key: "procedure", label: labels.procedure, color: colors.procedure },
+      { key: "overall", label: labels.overall, color: colors.overall },
+    ];
+    const chartPoints = analytics.trend.slice(-12);
+    const trendDescription = chartPoints.map(point =>
+      `${point.date}: ${labels.accuracy} ${point.accuracy}, ${labels.response} ${point.response}, ${labels.procedure} ${point.procedure ?? "—"}, ${labels.overall} ${point.overall}`
+    ).join("; ");
+    addFigure(labels.trend, `${labels.trend}, 0–100. ${trendDescription}`, svg => {
+      const plot = { left: 34, right: 350, top: 12, bottom: 157 };
+      for (let score = 0; score <= 100; score += 25) {
+        const y = plot.bottom - score / 100 * (plot.bottom - plot.top);
+        svg.append(makeSvg("line", { x1: plot.left, y1: y, x2: plot.right, y2: y, class: "kabalikat-chart-grid" }));
+        addText(svg, plot.left - 6, y + 3, `${score}`, "end");
+      }
+      const points = chartPoints;
+      const dateLabel = point => {
+        const date = new Date(point.date);
+        return Number.isNaN(date.getTime()) ? "" : new Intl.DateTimeFormat(language === "fil" ? "fil-PH" : "en", { month: "short", day: "numeric" }).format(date);
+      };
+      [0, Math.floor((points.length - 1) / 2), points.length - 1].filter((index, position, indexes) => indexes.indexOf(index) === position).forEach(index => {
+        const x = points.length === 1 ? (plot.left + plot.right) / 2 : plot.left + index / (points.length - 1) * (plot.right - plot.left);
+        addText(svg, x, 171, dateLabel(points[index]), index === 0 ? "start" : index === points.length - 1 ? "end" : "middle");
+      });
+      series.forEach(item => {
+        const valid = points.map((point, index) => {
+          const value = point[item.key] == null ? NaN : Number(point[item.key]);
+          return Number.isFinite(value) ? { index, value: Math.max(0, Math.min(100, value)) } : null;
+        }).filter(Boolean);
+        if (!valid.length) return;
+        const x = index => points.length === 1 ? (plot.left + plot.right) / 2 : plot.left + index / (points.length - 1) * (plot.right - plot.left);
+        const y = value => plot.bottom - value / 100 * (plot.bottom - plot.top);
+        let path = "";
+        let previousIndex = -2;
+        valid.forEach(point => {
+          path += `${point.index === previousIndex + 1 ? "L" : "M"}${x(point.index)},${y(point.value)}`;
+          previousIndex = point.index;
+        });
+        svg.append(makeSvg("path", { d: path, fill: "none", stroke: item.color, "stroke-width": 2.5, "stroke-linecap": "round", "stroke-linejoin": "round" }));
+        valid.forEach(point => svg.append(makeSvg("circle", { cx: x(point.index), cy: y(point.value), r: 3, fill: item.color })));
+      });
+      series.forEach((item, index) => {
+        const x = 35 + (index % 2) * 157;
+        const y = 190 + Math.floor(index / 2) * 15;
+        svg.append(makeSvg("line", { x1: x, y1: y - 3, x2: x + 13, y2: y - 3, stroke: item.color, "stroke-width": 2.5 }));
+        addText(svg, x + 17, y, item.label);
+      });
+    });
+    const addBarChart = (title, data, valueKey, emptyLabel) => {
+      if (!Array.isArray(data) || !data.length) return;
+      addFigure(title, `${title}: ${data.map(item => `${item.label}, ${item[valueKey]}`).join("; ")}`, svg => {
+        const top = 14;
+        const rowHeight = Math.min(34, 160 / data.length);
+        const max = Math.max(1, ...data.map(item => Number(item[valueKey]) || 0));
+        data.slice(0, 5).forEach((item, index) => {
+          const y = top + index * rowHeight;
+          const label = String(item.label || emptyLabel).slice(0, 28);
+          const value = Math.max(0, Number(item[valueKey]) || 0);
+          addText(svg, 3, y + 10, label);
+          svg.append(makeSvg("rect", { x: 138, y, width: 190 * value / max, height: 13, rx: 5, class: "kabalikat-chart-bar" }));
+          addText(svg, 335, y + 10, String(value), "end");
+        });
+      });
+    };
+    const gapData = Array.isArray(analytics.gaps) && analytics.gaps.length
+      ? analytics.gaps
+      : [{ label: language === "fil" ? "Walang naitalang gap" : "No gaps recorded", count: 0 }];
+    addBarChart(labels.gaps, gapData.map(gap => ({
+      ...gap,
+      label: labels.gapNames[["Decision accuracy", "Response time", "Procedural adherence"].indexOf(gap.label)] || gap.label,
+    })), "count", "—");
+    addBarChart(labels.readiness, (Array.isArray(analytics.readinessCounts) ? analytics.readinessCounts : []).map((entry, index) => ({
+      ...entry,
+      label: labels.readinessNames[index] || entry.label,
+    })), "count", "—");
+    addBarChart(labels.hazards, (Array.isArray(analytics.hazards) ? analytics.hazards : []).map(hazard => ({ label: hazard.label, score: hazard.average })), "score", "—");
+    kabalikatConversation.scrollTop = kabalikatConversation.scrollHeight;
+  }
   function appendKabalikatTyping() {
     if (!kabalikatConversation) return null;
     const bubble = document.createElement("article");
@@ -2852,7 +2958,8 @@
         throw new Error(result?.error || `KABALIKAT AI returned HTTP ${response.status}.`);
       }
       typing?.remove();
-      appendKabalikatMessage("assistant", `${result.answer}${result.notice ? `\n\n${result.notice}` : ""}`);
+      const message = appendKabalikatMessage("assistant", `${result.answer}${result.notice ? `\n\n${result.notice}` : ""}`);
+      if (result.source === "own-account-analytics") appendPersonalAnalyticsCharts(message, result.analytics);
     } catch (error) {
       console.error("KABALIKAT AI could not answer the resident question:", error);
       typing?.remove();

@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { buildPersonalAnalytics } from "./analytics.ts";
 import { scoreAttempt } from "./scoring.ts";
 import { approvedCategories, preparednessTopic } from "./safety.ts";
 
@@ -294,6 +295,13 @@ function generalPreparednessFallback(question: string, language: ChatLanguage) {
 
 function isAccountQuestion(question: string) {
   return /\b(my|mine|own|account|my results|my score|my history|my training|my sessions|my performance|my enrollment)\b|\b(ko|kong|akin|aking|sarili)\b/i.test(question);
+}
+
+function isPersonalAnalyticsQuestion(question: string) {
+  const asksForAnalytics = /\b(analytics|analysis|chart|charts|graph|graphs|progress|trend|trends|readiness|knowledge gaps?|score|scores|result|results|performance|score history|performance report)\b|\b(analitika|graph|grap|tsart|pag-unlad|kahandaan|kaalaman|iskor|puntos|marka|resulta|pagganap)\b/i.test(question);
+  if (!asksForAnalytics) return false;
+  return isAccountQuestion(question) ||
+    /\b(show|display|give|view|see|ipakita|ibigay|tingnan)\b.{0,50}\b(analytics|chart|charts|graph|graphs|progress|trend|readiness|knowledge gaps?|score history)\b/i.test(question);
 }
 
 function accountContextFallback(question: string, accountContext: string, language: ChatLanguage) {
@@ -627,6 +635,35 @@ Deno.serve(async request => {
     if (quotaError) return quotaError;
     if (localEmergencyDirectoryQuestion(question)) {
       return await localEmergencyDirectoryAnswer(question, service, origin, language);
+    }
+    if (isPersonalAnalyticsQuestion(question)) {
+      if (profile.role !== "user") {
+        return jsonResponse(403, {
+          error: "Personal resident analytics are available only in the signed-in Resident account.",
+        }, origin);
+      }
+      const { data: assessments, error: assessmentsError } = await caller.from("ai_assessments")
+        .select("hazard,accuracy_score,response_score,procedural_score,final_score,readiness_class,knowledge_gaps,created_at")
+        .eq("resident_id", userResult.user.id)
+        .order("created_at", { ascending: false })
+        .limit(100);
+      if (assessmentsError) {
+        console.error("Unable to load the authenticated resident's own KABALIKAT analytics:", assessmentsError);
+        return jsonResponse(500, { error: "Could not load your private KABALIKAT analytics." }, origin);
+      }
+      const analytics = buildPersonalAnalytics(assessments || []);
+      const answer = analytics.assessmentCount
+        ? language === "fil"
+          ? `Narito ang pribado mong KABALIKAT practice analytics mula sa ${analytics.assessmentCount} na simulation. Ikaw lang ang account na pinanggalingan ng mga datos na ito. Ang readiness labels ay gabay lamang batay sa scoring rubric, hindi garantiya ng kahandaan sa totoong sakuna.`
+          : `Here are your private KABALIKAT practice analytics from ${analytics.assessmentCount} simulation(s). These results are scoped to your signed-in account. Readiness labels are rubric-based guidance, not a guarantee of real-world preparedness.`
+        : language === "fil"
+          ? "Wala ka pang KABALIKAT simulation na may score. Kumpletuhin ang isang simulation para magkaroon ng pribado mong progress at knowledge-gap charts."
+          : "You do not have a scored KABALIKAT simulation yet. Complete a simulation to generate your private progress and knowledge-gap charts.";
+      return jsonResponse(200, {
+        answer,
+        source: "own-account-analytics",
+        analytics,
+      }, origin);
     }
     if (isAccountQuestion(question)) {
       const accountContext = await buildOwnAccountContext(
