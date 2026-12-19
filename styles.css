@@ -507,8 +507,9 @@ button { cursor: pointer; }
 .page-content.is-entering tbody tr:nth-child(5) { animation-delay: 140ms; }
 .page-content.is-entering tbody tr:nth-child(n+6) { animation-delay: 175ms; }
 @keyframes workspace-enter { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
-.page-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: 26px; }
-.page-heading > .button, .page-heading > div + .button { flex: 0 0 auto; }
+.page-heading { min-width: 0; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 20px; margin-bottom: 26px; }
+.page-heading > div:first-child { min-width: 0; flex: 1 1 260px; }
+.page-heading > .button, .page-heading > div + .button { max-width: 100%; flex: 0 1 auto; }
 .eyebrow { margin: 0 0 7px; color: #168078; font-size: 10px; font-weight: 700; letter-spacing: 1.35px; }
 h1, h2, h3, p { margin-top: 0; }
 h1, h2, h3 { font-family: Manrope, "Segoe UI", sans-serif; }
@@ -2671,6 +2672,16 @@ html[data-theme="dark"] .admin-resource-row {
 
 .page-content .panel > p:not(.panel-note) {
   margin: 14px 19px;
+}
+
+.role-dashboard-guest .content-grid > .panel > .button {
+  margin: 0 19px 19px;
+}
+
+.page-content form[data-guest-feedback-form] {
+  display: grid;
+  gap: 12px;
+  margin: 16px 19px 19px;
 }
 
 .admin-announcement-form,
