@@ -6150,7 +6150,7 @@
             const state = recordFailedLogin(email);
             submitButton.disabled = false;
             if (state.lockedUntil > Date.now()) updateLoginLockUI();
-            else authMessage("We couldn't sign you in. Check your email and password, or create an account.");
+            else authMessage(`We couldn't sign you in. Check your email and password, or create an account. After ${LOGIN_MAX_ATTEMPTS} consecutive failed attempts, sign-in pauses for ${LOGIN_LOCK_DURATION_MS / 60_000} minutes.`);
             return;
           }
           throw error;
