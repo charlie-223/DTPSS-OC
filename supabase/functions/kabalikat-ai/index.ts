@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { scoreAttempt } from "./scoring.ts";
+import { approvedCategories, preparednessTopic } from "./safety.ts";
 
 type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 type ChatLanguage = "en" | "fil";
@@ -93,120 +94,6 @@ function hasPersonalContactDetails(value: string) {
     /(?:\+?63|0)\s*9(?:[\s()-]*\d){9}/.test(value);
 }
 
-function collectInteractionText(value: unknown): string {
-  if (typeof value === "string") return value;
-  if (Array.isArray(value)) return value.map(collectInteractionText).join("");
-  if (!isRecord(value)) return "";
-  const parts: string[] = [];
-  for (const [key, child] of Object.entries(value)) {
-    if (key === "text" || key === "output_text") {
-      if (typeof child === "string") parts.push(child);
-    } else if (key === "outputs" || key === "content" || key === "parts" || key === "steps") {
-      parts.push(collectInteractionText(child));
-    }
-  }
-  return parts.join("");
-}
-
-async function generateText(systemInstruction: string, userPrompt: string) {
-  const apiKey = Deno.env.get("GEMINI_API_KEY");
-  if (!apiKey) return null;
-  const configuredModel = Deno.env.get("GEMINI_MODEL");
-  const candidateModels = [
-    "gemini-flash-latest",
-    "gemini-3.8-flash",
-    "gemini-3.5-flash-lite",
-    "gemini-3.7-flash",
-    "gemini-2.5-flash",
-    configuredModel,
-  ].filter((model, index, models): model is string =>
-    Boolean(model) &&
-    /^[a-zA-Z0-9._-]{1,100}$/.test(model!) &&
-    models.indexOf(model) === index &&
-    !model?.startsWith("gemini-2.0") &&
-    !model?.startsWith("gemini-1.")
-  );
-  let lastStatus = 0;
-  let lastDetail = "";
-  const attempts: string[] = [];
-  for (const model of candidateModels) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 20_000);
-    try {
-      const useInteractionsApi = model === "gemini-flash-latest" ||
-        /^gemini-3(?:[.-]|$)/.test(model) ||
-        /^gemini-4(?:[.-]|$)/.test(model);
-      const endpoint = useInteractionsApi
-        ? "https://generativelanguage.googleapis.com/v1beta/interactions"
-        : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-      const body = useInteractionsApi
-        ? {
-          model,
-          input: userPrompt,
-          system_instruction: systemInstruction,
-          generation_config: {
-            temperature: 0.2,
-            max_output_tokens: 2048,
-            thinking_level: "minimal",
-            thinking_summaries: "none",
-          },
-        }
-        : {
-          systemInstruction: { parts: [{ text: systemInstruction }] },
-          contents: [{ role: "user", parts: [{ text: userPrompt }] }],
-          generationConfig: { temperature: 0.2, maxOutputTokens: 512 },
-        };
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": apiKey,
-        },
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      });
-      if (!response.ok) {
-        lastStatus = response.status;
-        const detail = await response.text();
-        lastDetail = detail.slice(0, 500);
-        attempts.push(`${model}: HTTP ${response.status}`);
-        console.error(`Gemini model ${model} request failed with status ${response.status}: ${lastDetail}`);
-        continue;
-      }
-      const result = await response.json();
-      const text = useInteractionsApi
-        ? (typeof result?.output_text === "string"
-          ? result.output_text
-          : Array.isArray(result?.outputs)
-            ? result.outputs
-              .map((output: unknown) => collectInteractionText(output))
-              .join("")
-            : "")
-        : (result?.candidates?.[0]?.content?.parts
-          ?.map((part: { text?: unknown }) => typeof part.text === "string" ? part.text : "")
-          .join("") || "");
-      const trimmedText = text.trim();
-      if (!trimmedText) {
-        console.error(`Gemini returned an empty ${useInteractionsApi ? "Interactions" : "generateContent"} response: ${JSON.stringify(result).slice(0, 1200)}`);
-        throw new Error("Gemini returned an empty response.");
-      }
-      return trimmedText.slice(0, 4000);
-    } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") {
-        lastStatus = 504;
-        console.error(`Gemini model ${model} request timed out.`);
-        continue;
-      }
-      throw error;
-    } finally {
-      clearTimeout(timeout);
-    }
-  }
-  throw new Error(lastStatus
-    ? `The Gemini service returned HTTP ${lastStatus}. Attempts: ${attempts.join(", ")}.${lastDetail ? ` Latest detail: ${lastDetail}` : ""}`
-    : "No valid Gemini model is configured.");
-}
-
 async function consumeQuota(
   service: SupabaseClient<KabalikatDatabase>,
   userId: string,
@@ -225,20 +112,6 @@ async function consumeQuota(
     return jsonResponse(429, { error: "KABALIKAT AI request limit reached. Please try again later." }, origin);
   }
   return null;
-}
-
-function safetyInstruction(language: ChatLanguage, accountContext = "") {
-  return [
-    "You are KABALIKAT AI, a disaster-preparedness learning assistant for Cainta, Rizal.",
-    `Respond in the language used by the user: Filipino for Filipino questions and English for English questions.`,
-    accountContext ? `Use only the following account-safe workspace context, and never disclose data outside this account scope:\n${accountContext}` : "",
-    "Give general preparedness education, not a diagnosis, rescue dispatch, or guarantee of safety.",
-    "Never invent Cainta evacuation centers, routes, barangay hotlines, officials, alerts, or current conditions.",
-    "Use verified local directory facts only when they are explicitly supplied with the question. If none are supplied, say that verified local details are unavailable and direct the user to official Municipality of Cainta/BDRRMC channels. For immediate life-threatening danger, tell them to call 911.",
-    "For an active emergency, tell the user to follow local responders and official evacuation instructions; do not encourage entering floodwater, smoke, unstable buildings, or other hazards.",
-    "Do not request or repeat personal identifiers, passwords, addresses, or phone numbers.",
-    "Keep answers concise and practical. If uncertain, say what is unknown.",
-  ].join(" ");
 }
 
 function localEmergencyDirectoryQuestion(question: string) {
@@ -384,31 +257,31 @@ async function buildOwnAccountContext(
 }
 function generalPreparednessFallback(question: string, language: ChatLanguage) {
   const filipino = language === "fil";
-  if (/\b(go[- ]?bag|emergency bag|gog bag|kaldero|pack|bagahe)\b|handa.*bag/i.test(question) ||
+  if (preparednessTopic(question) === "go-bag" ||
       (filipino && /\bgo[- ]?bag\b|emerhensyang bag|bag.*emerhens/i.test(question))) {
     return filipino
       ? "Para sa Go-Bag: maghanda ng maikling pagkain at tubig, first-aid kit, gamot, flashlight at spare batteries, kapote o payong, spare clothes, whistle, dokumento sa waterproof pouch, power bank, at emergency contacts. Panatilihing nasa madaling abutin at suriin/ipalit ang supply kada kalahating taon."
       : "For a Go-Bag, prepare drinking water, ready-to-eat food, a first-aid kit, medicines, flashlight and spare batteries, rain gear, spare clothing, a whistle, waterproof copies of important documents, a power bank, and emergency contacts. Keep it accessible and replace expired supplies regularly.";
   }
-  if (/\bearthquake|lindol|quake\w*\b/i.test(question) ||
+  if (preparednessTopic(question) === "earthquake" ||
       (filipino && /\blindol\b/i.test(question))) {
     return filipino
       ? "Sa lindol: gawin ang Drop, Cover, at Hold On. Magtago sa ilalim ng matibay na mesa at protektahan ang ulo at leeg. Huwag tumakbo palabas habang nanginginig. Pag humupa ang pagyanig, lumabas nang maingat, sundan ang opisyal na evacuation route, at mag-ingat sa sirang linya at gusali. Kung may agarang panganib sa buhay, tawagan ang 911."
       : "During an earthquake, Drop, Cover, and Hold On. Take cover under sturdy furniture and protect your head and neck. Do not run outside while shaking. After shaking stops, evacuate carefully using an official route and watch for damaged structures or utility lines. For immediate life-threatening danger, call 911.";
   }
-  if (/\bfire|sunog|smoke|usok\b/i.test(question) ||
+  if (preparednessTopic(question) === "fire" ||
       (filipino && /\bsunog|usok\b/i.test(question))) {
     return filipino
       ? "Sa sunog: buksan ang alarma, lumabas nang mabilis at maayos, at pumunta sa paunang itinalagang assembly area. Isara ang pintong dinaanan kung ligtas, huwag gumamit ng elevator, at huwag bumalik para kumuha ng gamit. Kung puno ng usok ang daan, gumapang kung kailangan at lumayo sa sunog. Tawagan ang 911 para sa aktwal na emergency."
       : "During a fire, activate the alarm, evacuate quickly and calmly, and go to the designated assembly area. Close doors only if it is safe, never use elevators, and do not return for belongings. If smoke is heavy, keep low and move away from the fire. Call 911 for an actual emergency.";
   }
-  if (/\bflood|typhoon|baha|bagyo|storm|ulan\b/i.test(question) ||
+  if (preparednessTopic(question) === "flood-or-typhoon" ||
       (filipino && /\bbaha|bagyo\b/i.test(question))) {
     return filipino
       ? "Para sa baha o bagyo: makinig sa opisyal na banta at pre-emptive evacuation advisory. Ilipat sa mas mataas at ligtas na lugar, ilayo ang mahahalagang gamit at gamit sa emergency sa panganib, at huwag tumawid sa rumaragasang baha. Huwag maglakad o magmaneho sa hindi alam na lalim ng tubig. Sundan ang municipal at BDRRMC updates."
       : "For floods or typhoons, follow official warnings and pre-emptive evacuation instructions. Move to higher ground or a designated safe area, protect essential supplies, and never enter moving or unknown floodwater. Do not walk or drive through flooded roads. Follow Municipality of Cainta and BDRRMC updates.";
   }
-  if (/\bfamily|pamilya|household|emer[g]?ency plan|meeting point|contact plan\b/i.test(question) ||
+  if (preparednessTopic(question) === "family-emergency-plan" ||
       (filipino && /\bpamilya|tahanan|meeting point|emergency plan\b/i.test(question))) {
     return filipino
       ? "Gumawa ng family emergency plan: tukuyin ang dalawang meeting point, emergency contact at out-of-town contact, paraan ng komunikasyon kapag walang signal, mga evacuation route, at listahan ng special needs at gamot ng bawat miyembro. Maghanda ng Go-Bag at regular na mag-simulate kasama ang pamilya."
@@ -419,9 +292,12 @@ function generalPreparednessFallback(question: string, language: ChatLanguage) {
     : "Use these preparedness steps: know official evacuation routes, prepare a Go-Bag, save emergency contacts, and follow Municipality of Cainta and BDRRMC advisories. For immediate life-threatening danger, call 911.";
 }
 
+function isAccountQuestion(question: string) {
+  return /\b(my|mine|own|account|my results|my score|my history|my training|my sessions|my performance|my enrollment)\b|\b(ko|kong|akin|aking|sarili)\b/i.test(question);
+}
+
 function accountContextFallback(question: string, accountContext: string, language: ChatLanguage) {
-  const isAccountQuestion = /\b(my|mine|own|account|stats|statistic|history|performance|training|session|program|simulation|scenario|enroll|joined|salihan|nakuha|marka|kasaysayan|performance|tignan|result|results|available|upcoming|anong)\b/i.test(question);
-  if (!isAccountQuestion) return null;
+  if (!isAccountQuestion(question)) return null;
   const lower = question.toLowerCase();
   const lines = accountContext.split("\n").filter(Boolean);
   let relevant = lines.filter(line => {
@@ -441,6 +317,22 @@ function accountContextFallback(question: string, accountContext: string, langua
     ? "Narito ang impormasyon mula sa iyong sariling account:"
     : "Here is information from your own account:";
   return `${label}\n${relevant.join("\n")}`;
+}
+
+function localReportSummary(
+  reportCount: number,
+  evaluationCount: number,
+  residentCount: number,
+  hazards: string[],
+  gaps: string[],
+) {
+  return [
+    `Field reports recorded: ${reportCount}.`,
+    `Evaluations represented: ${evaluationCount} across ${residentCount} residents.`,
+    `Hazard categories: ${hazards.join(", ") || "none recorded"}.`,
+    `Aggregate learning areas: ${gaps.join(", ") || "none recorded"}.`,
+    "Draft based only on submitted aggregate records; authorized staff must review and verify it before official use.",
+  ].join(" ");
 }
 
 async function localEmergencyDirectoryAnswer(
@@ -609,38 +501,21 @@ async function handleAssessment(
     isRecord(enrollment.payload) && matchingProgramIds.has(enrollment.payload.programId)
   )?.record_id || null;
 
-  const feedbackFacts = [
-    `Scenario: ${String(scenario.title || "Preparedness drill").slice(0, 100)}`,
-    `Hazard category: ${String(scenario.hazard || "General preparedness").slice(0, 80)}`,
-    `Accuracy: ${accuracyScore}/100`,
-    `Response-time rubric: ${responseScore}/100; participant response time ${responseTimeSeconds}s of ${decisionWindow}s`,
-    `Procedural adherence: ${proceduralScore === null ? "not configured for this scenario" : `${proceduralScore}/100`}`,
-    `Overall rubric score: ${finalScore}/100`,
-    `Classification: ${readinessClass}`,
-    `Learning gaps: ${knowledgeGaps.length ? knowledgeGaps.join(", ") : "none detected by this rubric"}`,
-    `Configured scenario feedback: ${String(scenario.decisionFeedback || "none").slice(0, 500)}`,
-  ].join("\n");
-  let aiFeedback: string | null = null;
-  let feedbackError = "";
-  try {
-    aiFeedback = await generateText(
-      "Provide a short, supportive and specific training feedback message. Use only the supplied rubric facts and configured scenario feedback. Do not invent actions the participant took. Do not change scores or classification. Remind the learner that this is a practice result, not a guarantee of real-world readiness.",
-      feedbackFacts,
-    );
-  } catch (error) {
-    feedbackError = error instanceof Error ? error.message : "Gemini feedback is currently unavailable.";
-    console.error("Unable to generate KABALIKAT assessment feedback:", error);
-  }
-  if (!aiFeedback && !feedbackError) {
-    feedbackError = "Gemini is not configured on the secure server.";
-  }
-  const feedback = aiFeedback || [
+  const hazard = String(scenario.hazard || "this hazard").slice(0, 80);
+  const configuredFeedback = String(scenario.decisionFeedback || "").trim().slice(0, 500);
+  const feedback = [
     `Accuracy ${accuracyScore}/100.`,
+    accuracyScore < 70
+      ? `Review the safe decision configured for ${hazard}.${configuredFeedback ? ` ${configuredFeedback}` : ""}`
+      : "Your decision met the configured accuracy threshold.",
     `Response-time rubric ${responseScore}/100.`,
-    proceduralScore === null ? "Procedural adherence was not configured for this scenario." : `Procedural adherence ${proceduralScore}/100.`,
-    knowledgeGaps.length ? `Review: ${knowledgeGaps.join(", ")}.` : "No gaps were detected by the configured rubric.",
+    responseScore < 70 ? "Practice recognizing the hazard early; never trade safety for speed." : "",
+    proceduralScore === null
+      ? "Procedural adherence was not configured for this scenario."
+      : `Procedural adherence ${proceduralScore}/100.${proceduralScore < 70 ? " Review the configured steps and practice them in order." : ""}`,
+    knowledgeGaps.length ? `Learning areas to review: ${knowledgeGaps.join(", ")}.` : "No gaps were detected by the configured rubric.",
     "Practice result only; not a guarantee of real-world readiness.",
-  ].join(" ");
+  ].filter(Boolean).join(" ");
   const { data: savedAssessment, error: saveError } = await service.from("ai_assessments")
     .insert({
       resident_id: userId,
@@ -655,7 +530,7 @@ async function handleAssessment(
       readiness_class: readinessClass,
       knowledge_gaps: knowledgeGaps,
       feedback,
-      feedback_source: aiFeedback ? "gemini" : "rubric",
+      feedback_source: "rubric",
     })
     .select("id,scenario_id,hazard,accuracy_score,response_score,response_time_seconds,procedural_score,final_score,readiness_class,knowledge_gaps,feedback,created_at")
     .single();
@@ -665,8 +540,7 @@ async function handleAssessment(
   }
   return jsonResponse(200, {
     assessment: savedAssessment,
-    feedbackSource: aiFeedback ? "gemini" : "rubric",
-    feedbackError: feedbackError || null,
+    feedbackSource: "rubric",
     note: "This automated training rubric is not a validated machine-learning model and does not guarantee real-world readiness.",
   }, origin);
 }
@@ -753,29 +627,34 @@ Deno.serve(async request => {
     if (localEmergencyDirectoryQuestion(question)) {
       return await localEmergencyDirectoryAnswer(question, service, origin, language);
     }
-    const accountContext = await buildOwnAccountContext(
-      profile,
-      userResult.user.id,
-      caller,
-      service,
-    );
-    try {
-      const answer = await generateText(
-        safetyInstruction(language, accountContext),
-        `${language === "fil" ? "Sagutin sa Filipino." : "Respond in English."}\nQuestion: ${question}`,
+    if (isAccountQuestion(question)) {
+      const accountContext = await buildOwnAccountContext(
+        profile,
+        userResult.user.id,
+        caller,
+        service,
       );
-      if (!answer) {
-        const fallback = accountContextFallback(question, accountContext, language) ||
-          generalPreparednessFallback(question, language);
-        return jsonResponse(200, { answer: fallback, source: "local-safety-guidance-fallback" }, origin);
-      }
-      return jsonResponse(200, { answer, source: "gemini" }, origin);
-    } catch (error) {
-      console.error("KABALIKAT AI chat request failed:", error);
-      const fallback = accountContextFallback(question, accountContext, language) ||
-        generalPreparednessFallback(question, language);
-      return jsonResponse(200, { answer: fallback, source: "local-safety-guidance-fallback" }, origin);
+      return jsonResponse(200, {
+        answer: accountContextFallback(question, accountContext, language) ||
+          (language === "fil"
+            ? "Wala akong nakitang tumutugmang detalye sa iyong account."
+            : "I could not find matching information in your account."),
+        source: "own-account-local",
+      }, origin);
     }
+
+    const topic = preparednessTopic(question);
+    if (!topic) {
+      return jsonResponse(200, {
+        answer: language === "fil"
+          ? "Makakasagot ako tungkol sa Go-Bag, lindol, sunog, baha o bagyo, at family emergency plan. Para sa ibang paksa, kumonsulta sa opisyal na preparedness guidance."
+          : "I can help with Go-Bags, earthquakes, fires, floods or typhoons, and family emergency plans. For other topics, consult official preparedness guidance.",
+        source: "approved-knowledge-base",
+      }, origin);
+    }
+
+    const approvedGuidance = generalPreparednessFallback(question, language);
+    return jsonResponse(200, { answer: approvedGuidance, source: "approved-knowledge-base" }, origin);
   }
 
   if (!["admin", "staff"].includes(profile.role)) {
@@ -789,32 +668,16 @@ Deno.serve(async request => {
   if (countFields.some(key => !numberInRange(summary[key], 0, 100000))) {
     return jsonResponse(400, { error: "Report summary counts must be non-negative whole numbers." }, origin);
   }
-  const hazards = Array.isArray(summary.hazards)
-    ? summary.hazards.filter((item): item is string => typeof item === "string").slice(0, 10)
-    : [];
-  const gaps = Array.isArray(summary.gaps)
-    ? summary.gaps.filter((item): item is string => typeof item === "string").slice(0, 10)
-    : [];
+  const hazards = approvedCategories(summary.hazards, "hazards");
+  const gaps = approvedCategories(summary.gaps, "gaps");
   const quotaError = await consumeQuota(service, userResult.user.id, "report-summary", origin);
   if (quotaError) return quotaError;
-  const prompt = [
-    `Field report count: ${summary.reportCount}`,
-    `Recorded evaluation count: ${summary.evaluationCount}`,
-    `Residents represented: ${summary.residentCount}`,
-    `Hazard categories: ${hazards.map(item => item.slice(0, 80)).join(", ") || "none"}`,
-    `Aggregate learning gaps: ${gaps.map(item => item.slice(0, 120)).join("; ") || "none recorded"}`,
-  ].join("\n");
-  try {
-    const text = await generateText(
-      "Write a concise, factual after-action summary for municipal preparedness staff. Use only supplied aggregate counts and categories. Do not invent events, causes, personal details, official conclusions, or recommendations unsupported by the data. Label the result as an AI-generated draft requiring human review. Respond in clear English.",
-      prompt,
-    );
-    if (!text) {
-      return jsonResponse(503, { error: "Gemini is not configured on the secure server. Configure the Gemini API secret before generating report summaries." }, origin);
-    }
-    return jsonResponse(200, { summary: text, draft: true }, origin);
-  } catch (error) {
-    console.error("Unable to generate KABALIKAT report summary:", error);
-    return jsonResponse(502, { error: error instanceof Error ? error.message : "The AI report summary could not be generated." }, origin);
-  }
+  const reportCount = summary.reportCount as number;
+  const evaluationCount = summary.evaluationCount as number;
+  const residentCount = summary.residentCount as number;
+  return jsonResponse(200, {
+    summary: localReportSummary(reportCount, evaluationCount, residentCount, hazards, gaps),
+    draft: true,
+    source: "local-aggregate-template",
+  }, origin);
 });
