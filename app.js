@@ -6148,9 +6148,11 @@
         if (error) {
           if (isInvalidCredentialsError(error)) {
             const state = recordFailedLogin(email);
+            const passwordInput = event.target.querySelector("#login-password");
+            if (passwordInput) passwordInput.value = "";
             submitButton.disabled = false;
             if (state.lockedUntil > Date.now()) updateLoginLockUI();
-            else authMessage(`Incorrect password. Attempt ${state.failures}/${LOGIN_MAX_ATTEMPTS}. Sign-in pauses for ${LOGIN_LOCK_DURATION_MS / 60_000} minutes after ${LOGIN_MAX_ATTEMPTS} failed attempts.`);
+            else authMessage(`Incorrect password Attempt ${state.failures}/${LOGIN_MAX_ATTEMPTS}. sign-in pauses for ${LOGIN_LOCK_DURATION_MS / 60_000} minutes.`);
             return;
           }
           throw error;
