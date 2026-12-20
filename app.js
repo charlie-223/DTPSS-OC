@@ -3,6 +3,7 @@
 
   const CONFIG_KEY = "readyph-supabase-config-v1";
   const THEME_KEY = "one-cainta-theme";
+  const REMEMBERED_LOGIN_EMAIL_KEY = "one-cainta-remembered-login-email";
   const LOGIN_ATTEMPT_KEY_PREFIX = "one-cainta-login-attempts:";
   const LOGIN_MAX_ATTEMPTS = 5;
   const LOGIN_LOCK_DURATION_MS = 2 * 60_000;
@@ -1988,6 +1989,10 @@
       return;
     }
     const feedback = `<div id="auth-feedback">${message ? `<p class="auth-message${success ? " success" : ""}">${escapeHTML(message)}</p>` : ""}</div>`;
+    const rememberedLoginEmail = getRememberedLoginEmail();
+    const loginEmail = pendingConfirmationEmail || rememberedLoginEmail;
+    const rememberLoginChecked = Boolean(rememberedLoginEmail) &&
+      rememberedLoginEmail.toLowerCase() === loginEmail.toLowerCase();
     const signInTabs = `<div class="auth-tabs" role="tablist" aria-label="Sign-in options"><button class="auth-tab${authMode === "login" ? " is-active" : ""}" type="button" role="tab" aria-selected="${authMode === "login"}" data-auth-action="login">Sign in</button><button class="auth-tab${authMode === "signup" ? " is-active" : ""}" type="button" role="tab" aria-selected="${authMode === "signup"}" data-auth-action="signup">Register</button></div>`;
     const googleSignIn = `<button class="google-auth-button" type="button" data-auth-action="google-oauth"><svg class="google-auth-logo" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5Z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.76 7.18l7.73 6C44.42 38.02 46.98 31.8 46.98 24.55Z"/><path fill="#FBBC05" d="M10.53 28.59A14.4 14.4 0 0 1 9.75 24c0-1.59.27-3.13.76-4.59l-7.98-6.19A23.9 23.9 0 0 0 0 24c0 3.87.93 7.52 2.56 10.78l7.97-6.19Z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.91-5.8l-7.73-6c-2.14 1.44-4.89 2.3-8.18 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48Z"/></svg><span>Continue with Google</span></button><div class="auth-divider"><span>OR</span></div>`;
     if (authMode === "confirmation") {
@@ -2020,12 +2025,20 @@
     }
     renderAuthCard(card, `<div class="auth-welcome"><h1>Welcome back</h1></div>${signInTabs}${googleSignIn}
       <form class="auth-form" id="login-form">
-        <div class="form-field"><label for="login-email">Email</label><input class="form-control" id="login-email" name="email" type="email" value="${escapeHTML(pendingConfirmationEmail)}" placeholder="you@example.com" required autocomplete="email"></div>
+        <div class="form-field"><label for="login-email">Email</label><input class="form-control" id="login-email" name="email" type="email" value="${escapeHTML(loginEmail)}" placeholder="you@example.com" required autocomplete="email"></div>
         ${passwordField("login-password", "password", "Password", "current-password")}
-        <div class="auth-forgot-row"><button class="text-button" type="button" data-auth-action="forgot">Forgot password?</button></div>
+        <div class="auth-forgot-row"><label class="auth-remember-me" for="remember-login-email"><input id="remember-login-email" name="rememberEmail" type="checkbox"${rememberLoginChecked ? " checked" : ""}><span>Remember me <small>(email only)</small></span></label><button class="text-button" type="button" data-auth-action="forgot">Forgot password?</button></div>
         <button class="button button-primary auth-submit" type="submit">Sign In <span aria-hidden="true">→</span></button>
       </form>${feedback}<p class="auth-register-prompt">Don't have an account? <button class="text-button" type="button" data-auth-action="signup">Register</button></p>`, "login");
     updateLoginLockUI();
+  }
+  function getRememberedLoginEmail() {
+    try {
+      return localStorage.getItem(REMEMBERED_LOGIN_EMAIL_KEY) || "";
+    } catch (error) {
+      console.error("Unable to read the remembered login email:", error);
+      return "";
+    }
   }
   function renderPasswordSetup(message = "") {
     document.getElementById("app-shell").classList.add("hidden");
@@ -6369,6 +6382,14 @@
     }
     if (event.target.id === "login-form") {
       const email = String(formData.get("email")).trim().toLowerCase();
+      const rememberEmail = event.target.querySelector("#remember-login-email")?.checked === true;
+      try {
+        if (rememberEmail) localStorage.setItem(REMEMBERED_LOGIN_EMAIL_KEY, email);
+        else localStorage.removeItem(REMEMBERED_LOGIN_EMAIL_KEY);
+      } catch (storageError) {
+        console.error("Unable to save the remembered login email:", storageError);
+        authMessage("This browser could not save the email preference. Sign-in will continue, but the email may not be remembered.");
+      }
       const submitButton = event.target.querySelector('[type="submit"]');
       const attemptState = getLoginAttemptState(email);
       if (attemptState.lockedUntil > Date.now()) {

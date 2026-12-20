@@ -352,7 +352,10 @@ button { cursor: pointer; }
 .google-auth-logo { width: 19px; height: 19px; flex: 0 0 auto; }
 .auth-card .auth-divider { height: auto; display: flex; align-items: center; gap: 12px; margin: 16px 0; background: none; color: #8b98a6; font-size: 10px; font-weight: 600; }
 .auth-card .auth-divider::before, .auth-card .auth-divider::after { height: 1px; flex: 1; background: #e2e8ed; content: ""; }
-.auth-forgot-row { display: flex; justify-content: flex-end; margin-top: -8px; }
+.auth-forgot-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: -8px; }
+.auth-remember-me { display: inline-flex; align-items: center; gap: 7px; color: #43566b; font-size: 11px; cursor: pointer; }
+.auth-remember-me input { width: 14px; height: 14px; margin: 0; accent-color: #1d5bd7; }
+.auth-remember-me small { color: #7b8794; font-size: 10px; }
 .auth-forgot-row .text-button { padding: 0; color: #43566b; font-weight: 600; }
 .auth-card .auth-submit { min-height: 46px; border: 0; border-radius: 999px; background: #1d5bd7; box-shadow: 0 4px 10px #1d5bd72b; font-size: 12px; }
 .auth-card .auth-submit[aria-busy="true"] { cursor: wait; opacity: .85; }
@@ -1491,6 +1494,8 @@ html[data-theme="dark"] .auth-tab.is-active { color: #edf3f6; background: #29394
 html[data-theme="dark"] .google-auth-button { border-color: #3a4b56; color: #e3ebef; background: #1c2b34; }
 html[data-theme="dark"] .auth-register-prompt .text-button,
 html[data-theme="dark"] .auth-forgot-row .text-button { color: #d6e0e6; }
+html[data-theme="dark"] .auth-remember-me { color: #d6e0e6; }
+html[data-theme="dark"] .auth-remember-me small { color: #a6b6c0; }
 html[data-theme="dark"] .password-strength,
 html[data-theme="dark"] .password-strength-title,
 html[data-theme="dark"] .password-strength-label { color: #c2d0d7; }
