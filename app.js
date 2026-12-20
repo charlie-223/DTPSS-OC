@@ -125,6 +125,7 @@
   let authMode = "login";
   let pendingConfirmationEmail = "";
   let signedOutAuthMessage = null;
+  let ignoreNextSignedOutEvent = false;
   let loginLockTimer = null;
   let signedOutCountdownTimer = null;
   let signedOutScreenActive = false;
@@ -2107,6 +2108,10 @@
           renderAuth(message, true);
           return;
         }
+        if (ignoreNextSignedOutEvent) {
+          ignoreNextSignedOutEvent = false;
+          return;
+        }
         document.getElementById("app-shell").classList.add("hidden");
         renderAuth("You have been signed out.");
       }
@@ -2308,6 +2313,7 @@
     }
   }
   async function openWorkspace(session) {
+    pendingConfirmationEmail = session.user.email || pendingConfirmationEmail;
     showPageLoader("Checking your sign-in security...");
     try {
       let verification;
@@ -2328,6 +2334,7 @@
             renderAuth(message, true);
           } else if (signedOutAuthMessage === message) {
             signedOutAuthMessage = null;
+            ignoreNextSignedOutEvent = true;
             renderAuth(message, true);
           }
           return;
