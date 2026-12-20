@@ -112,6 +112,7 @@
   let adminAnnouncements = [];
   let emergencyResources = [];
   let workspaceNotifications = [];
+  let pendingRegistrationCount = 0;
   let pushSubscription = null;
   let supabaseClient = null;
   let currentProfile = null;
@@ -553,6 +554,10 @@
           ? (guestNavLabels[page] || pageTitles[page])
           : profile.role === "staff" ? (staffNavLabels[page] || pageTitles[page]) : pageTitles[page];
     });
+    if (profile.role !== "admin") {
+      pendingRegistrationCount = 0;
+      renderPendingRegistrationBadges();
+    }
     document.getElementById("user-identity").innerHTML = `<strong>${escapeHTML(profile.full_name || profile.email)}</strong><small>${roleLabel(profile.role)}</small>`;
     document.getElementById("user-avatar").textContent = workspaceInitials(profile);
     document.getElementById("user-avatar").setAttribute("aria-label", `Account menu for ${profile.full_name || profile.email}`);
@@ -953,6 +958,39 @@
     }
     workspaceNotifications = notifications || [];
     renderNotificationView();
+  }
+  function renderPendingRegistrationBadges() {
+    const count = pendingRegistrationCount > 99 ? "99+" : String(pendingRegistrationCount);
+    const navBadge = document.getElementById("pending-registration-count");
+    if (navBadge) {
+      navBadge.textContent = count;
+      navBadge.classList.toggle("hidden", pendingRegistrationCount === 0);
+      navBadge.setAttribute("aria-label", `${pendingRegistrationCount} pending registrations`);
+    }
+    const pageBadge = document.getElementById("pending-registration-page-count");
+    if (pageBadge) {
+      pageBadge.textContent = `${count} pending`;
+      pageBadge.classList.toggle("hidden", pendingRegistrationCount === 0);
+    }
+  }
+  async function refreshPendingRegistrationCount() {
+    if (!currentProfile || currentProfile.role !== "admin" || !supabaseClient || workspaceOffline || !navigator.onLine) {
+      pendingRegistrationCount = 0;
+      renderPendingRegistrationBadges();
+      return;
+    }
+    try {
+      const { count, error } = await supabaseClient.from("user_profiles")
+        .select("id", { count: "exact", head: true }).eq("role", "pending");
+      if (error) {
+        console.error("Unable to refresh pending registration count:", error);
+        return;
+      }
+      pendingRegistrationCount = count || 0;
+      renderPendingRegistrationBadges();
+    } catch (error) {
+      console.error("Unable to refresh pending registration count:", error);
+    }
   }
   function renderNotificationBadge() {
     const unreadCount = workspaceNotifications.filter(item => !item.read_at).length;
@@ -2288,11 +2326,16 @@
     if (workspaceNotificationTimer !== null) window.clearInterval(workspaceNotificationTimer);
     workspaceNotificationTimer = null;
     if (!workspaceOffline && navigator.onLine) {
-      await refreshWorkspaceNotifications(true);
-      workspaceNotificationTimer = window.setInterval(() => { void refreshWorkspaceNotifications(); }, 60_000);
+      await Promise.all([refreshWorkspaceNotifications(true), refreshPendingRegistrationCount()]);
+      workspaceNotificationTimer = window.setInterval(() => {
+        void refreshWorkspaceNotifications();
+        if (currentProfile?.role === "admin") void refreshPendingRegistrationCount();
+      }, 60_000);
       await restorePushSubscription();
     } else {
       workspaceNotifications = [];
+      pendingRegistrationCount = 0;
+      renderPendingRegistrationBadges();
       pushSubscription = null;
       renderNotificationView();
     }
@@ -4142,12 +4185,13 @@
       render();
       return;
     }
+    await refreshPendingRegistrationCount();
     const seedAction = Object.values(data).every(records => records.length === 0)
       ? `<button class="button button-secondary" data-action="seed-demo">Load demo records</button>` : "";
     content.innerHTML = `${pageHeader("ADMIN", pageTitles.users, "Review pending registrations against official records, assign Resident or Guest access, and manage invited accounts.", `${seedAction}<button class="button button-primary" data-action="show-invite">＋ Invite account</button>`)}
       <div class="callout"><span>ⓘ</span><span>Only authorized Admins should verify residency against official Barangay Cainta records. Do not rely on a name alone: a missing match is not proof of non-residency, and uncertain or incomplete cases must remain Pending Verification. Do not request government ID or upload or publish resident lists. Username is the account's saved full name. Staff accounts can update only assigned programs. Active / Inactive is display-only; account changes require your Admin password.</span></div>
       <form class="inline-invite hidden" id="invite-admin-form"><div class="form-field"><label for="invite-name">Full name</label><input class="form-control" id="invite-name" name="fullName" maxlength="100" required></div><div class="form-field"><label for="invite-email">Email address</label><input class="form-control" id="invite-email" name="email" type="email" maxlength="150" required></div><div class="form-field"><label for="invite-role">Account role</label><select class="form-control" id="invite-role" name="role" required><option value="staff" selected>Staff / Instructor</option><option value="user">Resident</option><option value="admin">Admin</option></select></div><button class="button button-primary" type="submit">Send secure invitation</button><button class="button button-secondary" type="button" data-action="hide-invite">Cancel</button></form>
-      <section class="panel"><div class="panel-header"><h2>Workspace accounts</h2><span class="badge badge-blue">Admin only</span></div>
+      <section class="panel"><div class="panel-header"><h2>Workspace accounts</h2><div class="panel-header-actions"><span class="badge badge-blue">Admin only</span><span class="badge badge-red hidden" id="pending-registration-page-count"></span></div></div>
         <div class="account-filters"><input class="form-control" type="search" data-account-search placeholder="Search by username or email" aria-label="Search accounts by username or email">
           <select class="form-control" data-account-filter="role" aria-label="Filter accounts by role"><option value="">All roles</option><option value="pending">Pending Verification</option><option value="user">Resident</option><option value="guest">Guest / Non-Resident</option><option value="staff">Staff / Instructor</option><option value="admin">Admin</option></select>
           <select class="form-control" data-account-filter="status" aria-label="Filter accounts by status"><option value="">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option></select></div>
@@ -4162,6 +4206,8 @@
       return;
     }
     staffProfiles = users.filter(user => user.role === "staff").map(({ id, email, full_name }) => ({ id, email, full_name }));
+    pendingRegistrationCount = users.filter(user => user.role === "pending").length;
+    renderPendingRegistrationBadges();
     tbody.innerHTML = users.map(user => `<tr data-account-row data-account-search="${escapeHTML(`${user.full_name || ""} ${user.email}`.toLowerCase())}" data-account-role="${escapeHTML(user.role)}" data-account-state="${user.account_status === "inactive" ? "inactive" : "active"}">
       <td class="primary-cell">${escapeHTML(user.full_name || "—")}${user.id === currentProfile.id ? '<span class="secondary-cell">You</span>' : ""}</td>
       <td>${escapeHTML(user.email)}</td>
@@ -4233,6 +4279,30 @@
     document.getElementById("account-security-feedback").replaceChildren();
     pendingAccountAction = null;
   }
+  function applyUpdatedAccountRole(action) {
+    const row = content.querySelector(`[data-account-row] [data-role-user="${CSS.escape(action.userId)}"]`)?.closest("[data-account-row]");
+    const selector = row?.querySelector("[data-role-user]");
+    const saveButton = row?.querySelector("[data-action='save-account-role']");
+    const deleteButton = row?.querySelector("[data-action='delete-account']");
+    if (row && selector && saveButton) {
+      selector.value = action.role;
+      selector.dataset.originalRole = action.role;
+      saveButton.dataset.originalRole = action.role;
+      saveButton.disabled = true;
+      row.dataset.accountRole = action.role;
+      if (deleteButton) {
+        const isAdmin = action.role === "admin";
+        deleteButton.disabled = isAdmin || action.userId === currentProfile.id;
+        deleteButton.title = isAdmin ? "Change this account's role before deleting it" : "Delete account";
+      }
+      filterWorkspaceAccounts();
+    }
+    staffProfiles = staffProfiles.filter(profile => profile.id !== action.userId);
+    if (action.role === "staff") {
+      staffProfiles.push({ id: action.userId, email: action.email, full_name: "" });
+    }
+    void refreshPendingRegistrationCount();
+  }
   async function submitAccountSecurityAction(password, submitButton) {
     if (!pendingAccountAction || !canManageWorkspace()) return;
     const action = pendingAccountAction;
@@ -4265,13 +4335,21 @@
     if (error) {
       console.error(`Unable to ${action.type === "delete" ? "delete account" : "update account role"}:`, error);
       let message = error.message;
+      let responseBody = null;
       if (error.context instanceof Response) {
         try {
-          const responseBody = await error.context.clone().json();
+          responseBody = await error.context.clone().json();
           if (responseBody && typeof responseBody.error === "string") message = responseBody.error;
         } catch (parseError) {
           console.error("Unable to read account deletion error details:", parseError);
         }
+      }
+      if (action.type === "update-role" && responseBody?.role_updated === true && responseBody.role === action.role) {
+        const completedAction = action;
+        closeAccountSecurityDialog();
+        applyUpdatedAccountRole(completedAction);
+        showToast(`Role for ${completedAction.email} was updated to ${roleLabel(completedAction.role)}, but the confirmation email could not be sent. ${message}`, true);
+        return;
       }
       const errorMessage = document.createElement("p");
       errorMessage.className = "auth-message";
@@ -4293,31 +4371,21 @@
       submitButton.textContent = "Confirm and save";
       return;
     }
+    if (action.type === "update-role" && result?.email_required === true && result?.email_sent !== true) {
+      const completedAction = action;
+      closeAccountSecurityDialog();
+      applyUpdatedAccountRole(completedAction);
+      showToast(`Role for ${completedAction.email} was updated, but no role confirmation email was sent. Contact the project owner.`, true);
+      return;
+    }
     const completedAction = action;
     closeAccountSecurityDialog();
     if (completedAction.type === "update-role") {
-      const row = content.querySelector(`[data-account-row] [data-role-user="${CSS.escape(completedAction.userId)}"]`)?.closest("[data-account-row]");
-      const selector = row?.querySelector("[data-role-user]");
-      const saveButton = row?.querySelector("[data-action='save-account-role']");
-      const deleteButton = row?.querySelector("[data-action='delete-account']");
-      if (row && selector && saveButton) {
-        selector.value = completedAction.role;
-        selector.dataset.originalRole = completedAction.role;
-        saveButton.dataset.originalRole = completedAction.role;
-        saveButton.disabled = true;
-        row.dataset.accountRole = completedAction.role;
-        if (deleteButton) {
-          const isAdmin = completedAction.role === "admin";
-          deleteButton.disabled = isAdmin || completedAction.userId === currentProfile.id;
-          deleteButton.title = isAdmin ? "Change this account's role before deleting it" : "Delete account";
-        }
-        filterWorkspaceAccounts();
-      }
-      staffProfiles = staffProfiles.filter(profile => profile.id !== completedAction.userId);
-      if (completedAction.role === "staff") {
-        staffProfiles.push({ id: completedAction.userId, email: completedAction.email, full_name: "" });
-      }
-      showToast(`Role for ${completedAction.email} updated to ${roleLabel(completedAction.role)}. The account must sign in again to refresh access.`);
+      applyUpdatedAccountRole(completedAction);
+      const emailStatus = result?.email_sent === true
+        ? "A role confirmation email was sent."
+        : "No new role confirmation email was needed.";
+      showToast(`Role for ${completedAction.email} updated to ${roleLabel(completedAction.role)}. ${emailStatus} The account must sign in again to refresh access.`);
     } else {
       content.querySelector(`[data-account-row] [data-account-id="${CSS.escape(completedAction.userId)}"]`)?.closest("[data-account-row]")?.remove();
       filterWorkspaceAccounts();

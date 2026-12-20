@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { buildAccountRoleEmail, type ApprovedRole } from "./role-email.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -6,11 +7,80 @@ const corsHeaders = {
   "Content-Type": "application/json",
 };
 
-function jsonResponse(status: number, body: Record<string, string>, origin: string) {
+function jsonResponse(status: number, body: Record<string, unknown>, origin: string) {
   return new Response(JSON.stringify(body), {
     status,
     headers: { ...corsHeaders, "Access-Control-Allow-Origin": origin },
   });
+}
+
+async function sendRoleAssignmentEmail(
+  sender: string,
+  recipient: string,
+  fullName: string,
+  role: ApprovedRole,
+  appOrigin: string,
+) {
+  const clientId = Deno.env.get("GMAIL_CLIENT_ID");
+  const clientSecret = Deno.env.get("GMAIL_CLIENT_SECRET");
+  const refreshToken = Deno.env.get("GMAIL_REFRESH_TOKEN");
+  if (!clientId || !clientSecret || !refreshToken || !sender) {
+    return "Gmail notifications are not configured. Set GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN, and GMAIL_SENDER in Supabase secrets.";
+  }
+
+  let tokenResponse: Response;
+  try {
+    tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        client_id: clientId,
+        client_secret: clientSecret,
+        refresh_token: refreshToken,
+        grant_type: "refresh_token",
+      }),
+    });
+  } catch (error) {
+    console.error("Gmail OAuth token refresh request failed:", error);
+    return "Gmail could not be reached to send the role confirmation email.";
+  }
+  if (!tokenResponse.ok) {
+    console.error("Gmail OAuth token refresh failed with status:", tokenResponse.status);
+    return "Gmail authentication failed. Verify the Gmail OAuth secrets.";
+  }
+  let tokenResult: { access_token?: string };
+  try {
+    tokenResult = await tokenResponse.json();
+  } catch (error) {
+    console.error("Gmail OAuth response could not be read:", error);
+    return "Gmail returned an invalid authentication response.";
+  }
+  if (!tokenResult.access_token) {
+    console.error("Gmail OAuth response did not contain an access token.");
+    return "Gmail did not issue an access token.";
+  }
+
+  let gmailResponse: Response;
+  try {
+    gmailResponse = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${tokenResult.access_token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        raw: buildAccountRoleEmail(sender, recipient, fullName, role, appOrigin),
+      }),
+    });
+  } catch (error) {
+    console.error("Gmail role confirmation request failed:", error);
+    return "Gmail could not be reached to send the role confirmation email.";
+  }
+  if (!gmailResponse.ok) {
+    console.error("Gmail API rejected a role confirmation email with status:", gmailResponse.status);
+    return "Gmail rejected the role confirmation email. Check the Gmail API and sender settings.";
+  }
+  return null;
 }
 
 Deno.serve(async (request: Request) => {
@@ -98,7 +168,7 @@ Deno.serve(async (request: Request) => {
     auth: { persistSession: false, autoRefreshToken: false },
   });
   const { data: targetProfile, error: targetProfileError } = await adminClient.from("user_profiles")
-    .select("role").eq("id", userId).single();
+    .select("role,email,full_name").eq("id", userId).single();
   if (targetProfileError || !targetProfile) {
     return jsonResponse(404, { error: "The workspace account could not be found." }, origin);
   }
@@ -112,7 +182,53 @@ Deno.serve(async (request: Request) => {
       console.error("Unable to update workspace account role:", roleError?.message ?? "Profile not found");
       return jsonResponse(400, { error: roleError?.message ?? "The account role could not be updated." }, origin);
     }
-    return jsonResponse(200, { message: "Workspace account role updated.", role: updatedProfile.role }, origin);
+    if (updatedProfile.role === "pending" || targetProfile.role !== "pending") {
+      return jsonResponse(200, {
+        message: "Workspace account role updated.",
+        role: updatedProfile.role,
+        email_sent: false,
+        email_required: false,
+      }, origin);
+    }
+
+    if (!targetProfile.email) {
+      return jsonResponse(502, {
+        error: "The role was updated, but this account has no email address for its role confirmation.",
+        role_updated: true,
+        role: updatedProfile.role,
+        email_sent: false,
+        email_required: true,
+      }, origin);
+    }
+    const appOrigin = configuredOrigin || "https://caintadptss.publicsafetyandsecurity.com";
+    let emailError: string | null;
+    try {
+      emailError = await sendRoleAssignmentEmail(
+        Deno.env.get("GMAIL_SENDER") ?? "",
+        targetProfile.email,
+        targetProfile.full_name ?? "",
+        updatedProfile.role as ApprovedRole,
+        appOrigin,
+      );
+    } catch (error) {
+      console.error("Role confirmation email failed after the account role was updated:", error);
+      emailError = "An unexpected email delivery error occurred. Verify the Gmail configuration and retry.";
+    }
+    if (emailError) {
+      return jsonResponse(502, {
+        error: `The role was updated, but the role confirmation email could not be sent. ${emailError}`,
+        role_updated: true,
+        role: updatedProfile.role,
+        email_sent: false,
+        email_required: true,
+      }, origin);
+    }
+    return jsonResponse(200, {
+      message: "Workspace account role updated and confirmation email sent.",
+      role: updatedProfile.role,
+      email_sent: true,
+      email_required: true,
+    }, origin);
   }
 
   if (targetProfile.role === "admin") {
