@@ -6347,7 +6347,7 @@
             if (passwordInput) passwordInput.value = "";
             submitButton.disabled = false;
             if (state.lockedUntil > Date.now()) updateLoginLockUI();
-            else authMessage(`Attempt ${state.failures}/${LOGIN_MAX_ATTEMPTS}. Sign-in pauses for ${LOGIN_LOCK_DURATION_MS / 60_000} minutes after ${LOGIN_MAX_ATTEMPTS} failed attempts.`);
+            else authMessage("We couldn't sign you in. If you need an account, select Register.");
             return;
           }
           throw error;
