@@ -2027,7 +2027,7 @@
       <form class="auth-form" id="login-form">
         <div class="form-field"><label for="login-email">Email</label><input class="form-control" id="login-email" name="email" type="email" value="${escapeHTML(loginEmail)}" placeholder="you@example.com" required autocomplete="email"></div>
         ${passwordField("login-password", "password", "Password", "current-password")}
-        <div class="auth-forgot-row"><label class="auth-remember-me" for="remember-login-email"><input id="remember-login-email" name="rememberEmail" type="checkbox"${rememberLoginChecked ? " checked" : ""}><span>Remember me <small>(email only)</small></span></label><button class="text-button" type="button" data-auth-action="forgot">Forgot password?</button></div>
+        <div class="auth-forgot-row"><label class="auth-remember-me" for="remember-login-email"><input id="remember-login-email" name="rememberEmail" type="checkbox"${rememberLoginChecked ? " checked" : ""}><span>Remember me</span></label><button class="text-button" type="button" data-auth-action="forgot">Forgot password?</button></div>
         <button class="button button-primary auth-submit" type="submit">Sign In <span aria-hidden="true">→</span></button>
       </form>${feedback}<p class="auth-register-prompt">Don't have an account? <button class="text-button" type="button" data-auth-action="signup">Register</button></p>`, "login");
     updateLoginLockUI();
