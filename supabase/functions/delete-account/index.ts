@@ -18,6 +18,7 @@ Deno.serve(async (request: Request) => {
   const configuredOrigin = (Deno.env.get("APP_ORIGIN") ?? "").replace(/\/+$/, "");
   const allowedOrigins = new Set([
     configuredOrigin,
+    "https://caintadptss.publicsafetyandsecurity.com",
     "https://dtpss-oc.vercel.app",
     "http://localhost:8080",
     "http://127.0.0.1:8080",
