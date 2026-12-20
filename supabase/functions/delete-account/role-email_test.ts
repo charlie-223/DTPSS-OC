@@ -34,6 +34,12 @@ Deno.test("role verification email states the approved role and safely encodes u
   if (!message.includes("Guest / Non-Resident")) {
     throw new Error("The email must clearly identify the assigned account role.");
   }
+  if (!message.includes("Na-verify na ng Admin")) {
+    throw new Error("The email must tell the account holder that the Admin approved the account.");
+  }
+  if (!message.includes("Congratulations!") || !message.includes("Itinalagang role: Guest / Non-Resident")) {
+    throw new Error("The email must congratulate the account holder and clearly state their assigned role.");
+  }
   if (!message.includes("&lt;script&gt;alert(1)&lt;/script&gt;")) {
     throw new Error("The HTML email must escape account profile content.");
   }

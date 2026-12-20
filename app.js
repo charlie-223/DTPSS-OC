@@ -4215,7 +4215,7 @@
       <td><select class="form-control account-status-select" data-account-status="${escapeHTML(user.id)}" data-original-status="${user.account_status === "inactive" ? "inactive" : "active"}" aria-label="Account status for ${escapeHTML(user.email)}"><option value="active"${user.account_status !== "inactive" ? " selected" : ""}>Active</option><option value="inactive"${user.account_status === "inactive" ? " selected" : ""}>Inactive</option></select></td>
       <td><span class="account-activity" data-account-activity="${escapeHTML(user.id)}"><span class="account-activity-dot"></span><span class="account-activity-label"></span></span></td>
       <td>${formatDate(user.created_at?.slice(0, 10))}</td>
-      <td><button class="button button-danger account-delete-button" data-action="delete-account" data-account-id="${escapeHTML(user.id)}" data-account-email="${escapeHTML(user.email)}" aria-label="Delete account ${escapeHTML(user.email)}" title="${user.role === "admin" ? "Change this account's role before deleting it" : "Delete account"}"${user.id === currentProfile.id || user.role === "admin" ? " disabled" : ""}>Delete</button></td>
+      <td><div class="account-row-actions"><button class="button button-secondary account-email-resend" data-action="resend-role-email" data-account-id="${escapeHTML(user.id)}" data-account-email="${escapeHTML(user.email)}" aria-label="Resend role confirmation email to ${escapeHTML(user.email)}" title="Resend role confirmation email"${user.id === currentProfile.id || user.role === "pending" ? " disabled" : ""}>Resend email</button><button class="button button-danger account-delete-button" data-action="delete-account" data-account-id="${escapeHTML(user.id)}" data-account-email="${escapeHTML(user.email)}" aria-label="Delete account ${escapeHTML(user.email)}" title="${user.role === "admin" ? "Change this account's role before deleting it" : "Delete account"}"${user.id === currentProfile.id || user.role === "admin" ? " disabled" : ""}>Delete</button></div></td>
     </tr>`).join("") + `<tr data-account-empty${users.length ? " hidden" : ""}><td colspan="7"><div class="empty-state"><strong>No workspace accounts</strong>Invite a user or administrator to get started.</div></td></tr>`;
     tbody.insertAdjacentHTML("beforeend", '<tr data-account-filter-empty hidden><td colspan="7"><div class="empty-state">No accounts match these search and filter settings.</div></td></tr>');
     tbody.querySelectorAll("[data-account-activity]").forEach((element, index) => {
@@ -4263,6 +4263,11 @@
       description.textContent = `You are about to permanently delete ${action.email}. This removes their sign-in account and profile and cannot be undone. Enter your Admin password to confirm.`;
       submit.textContent = "Confirm and delete";
       submit.classList.add("button-danger");
+    } else if (action.type === "resend-role-email") {
+      title.textContent = "Resend role confirmation email?";
+      description.textContent = `Send the verification message again to this account's registered sign-in email, including their currently assigned role? Their role will not be changed. Enter your Admin password to confirm.`;
+      submit.textContent = "Send verification email";
+      submit.classList.remove("button-danger");
     } else {
       title.textContent = "Confirm role change";
       description.textContent = `Change ${action.email}'s role to ${roleLabel(action.role)}? For Resident or Guest access, first verify official records; leave uncertain cases Pending Verification. The new permissions take effect immediately. Enter your Admin password to confirm.`;
@@ -4284,6 +4289,7 @@
     const selector = row?.querySelector("[data-role-user]");
     const saveButton = row?.querySelector("[data-action='save-account-role']");
     const deleteButton = row?.querySelector("[data-action='delete-account']");
+    const resendButton = row?.querySelector("[data-action='resend-role-email']");
     if (row && selector && saveButton) {
       selector.value = action.role;
       selector.dataset.originalRole = action.role;
@@ -4295,6 +4301,7 @@
         deleteButton.disabled = isAdmin || action.userId === currentProfile.id;
         deleteButton.title = isAdmin ? "Change this account's role before deleting it" : "Delete account";
       }
+      if (resendButton) resendButton.disabled = action.role === "pending" || action.userId === currentProfile.id;
       filterWorkspaceAccounts();
     }
     staffProfiles = staffProfiles.filter(profile => profile.id !== action.userId);
@@ -4306,8 +4313,13 @@
   async function submitAccountSecurityAction(password, submitButton) {
     if (!pendingAccountAction || !canManageWorkspace()) return;
     const action = pendingAccountAction;
+    const submitLabel = action.type === "delete"
+      ? "Confirm and delete"
+      : action.type === "resend-role-email" ? "Send verification email" : "Confirm and save";
     submitButton.disabled = true;
-    submitButton.textContent = action.type === "delete" ? "Deleting…" : "Saving…";
+    submitButton.textContent = action.type === "delete"
+      ? "Deleting…"
+      : action.type === "resend-role-email" ? "Sending email…" : "Saving…";
     const feedback = document.getElementById("account-security-feedback");
     feedback.replaceChildren();
     let error;
@@ -4329,11 +4341,14 @@
       errorMessage.textContent = `Account action failed: ${requestError.message || "Check your connection and try again."}`;
       feedback.replaceChildren(errorMessage);
       submitButton.disabled = false;
-      submitButton.textContent = action.type === "delete" ? "Confirm and delete" : "Confirm and save";
+      submitButton.textContent = submitLabel;
       return;
     }
     if (error) {
-      console.error(`Unable to ${action.type === "delete" ? "delete account" : "update account role"}:`, error);
+      const actionLabel = action.type === "delete"
+        ? "delete account"
+        : action.type === "resend-role-email" ? "resend role confirmation email" : "update account role";
+      console.error(`Unable to ${actionLabel}:`, error);
       let message = error.message;
       let responseBody = null;
       if (error.context instanceof Response) {
@@ -4341,7 +4356,7 @@
           responseBody = await error.context.clone().json();
           if (responseBody && typeof responseBody.error === "string") message = responseBody.error;
         } catch (parseError) {
-          console.error("Unable to read account deletion error details:", parseError);
+          console.error("Unable to read account action error details:", parseError);
         }
       }
       if (action.type === "update-role" && responseBody?.role_updated === true && responseBody.role === action.role) {
@@ -4354,10 +4369,13 @@
       const errorMessage = document.createElement("p");
       errorMessage.className = "auth-message";
       errorMessage.setAttribute("role", "alert");
-      errorMessage.textContent = `${action.type === "delete" ? "Account deletion" : "Role update"} failed: ${message}`;
+      const failureLabel = action.type === "delete"
+        ? "Account deletion"
+        : action.type === "resend-role-email" ? "Email resend" : "Role update";
+      errorMessage.textContent = `${failureLabel} failed: ${message}`;
       feedback.replaceChildren(errorMessage);
       submitButton.disabled = false;
-      submitButton.textContent = action.type === "delete" ? "Confirm and delete" : "Confirm and save";
+      submitButton.textContent = submitLabel;
       return;
     }
     if (action.type === "update-role" && result?.role !== action.role) {
@@ -4378,14 +4396,27 @@
       showToast(`Role for ${completedAction.email} was updated, but no role confirmation email was sent. Contact the project owner.`, true);
       return;
     }
+    if (action.type === "resend-role-email" && result?.email_sent !== true) {
+      console.error("The server did not confirm the role confirmation email resend:", result);
+      const errorMessage = document.createElement("p");
+      errorMessage.className = "auth-message";
+      errorMessage.setAttribute("role", "alert");
+      errorMessage.textContent = "The server did not confirm that Gmail accepted the email. You can try again.";
+      feedback.replaceChildren(errorMessage);
+      submitButton.disabled = false;
+      submitButton.textContent = submitLabel;
+      return;
+    }
     const completedAction = action;
     closeAccountSecurityDialog();
     if (completedAction.type === "update-role") {
       applyUpdatedAccountRole(completedAction);
       const emailStatus = result?.email_sent === true
-        ? "A role confirmation email was sent."
+        ? "Gmail accepted the role confirmation email for delivery."
         : "No new role confirmation email was needed.";
       showToast(`Role for ${completedAction.email} updated to ${roleLabel(completedAction.role)}. ${emailStatus} The account must sign in again to refresh access.`);
+    } else if (completedAction.type === "resend-role-email") {
+      showToast("Gmail accepted the role confirmation email for delivery.");
     } else {
       content.querySelector(`[data-account-row] [data-account-id="${CSS.escape(completedAction.userId)}"]`)?.closest("[data-account-row]")?.remove();
       filterWorkspaceAccounts();
@@ -6117,6 +6148,17 @@
       }
       openAccountSecurityDialog({
         type: "delete",
+        userId: button.dataset.accountId,
+        email: button.dataset.accountEmail
+      });
+    }
+    if (button.dataset.action === "resend-role-email") {
+      if (!canManageWorkspace()) {
+        showToast("Only an Admin can resend account verification emails.", true);
+        return;
+      }
+      openAccountSecurityDialog({
+        type: "resend-role-email",
         userId: button.dataset.accountId,
         email: button.dataset.accountEmail
       });

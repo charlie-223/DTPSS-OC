@@ -719,6 +719,9 @@ textarea.form-control { min-height: 78px; resize: vertical; line-height: 1.5; }
 .inline-invite .form-field { flex: 1 1 180px; }
 .account-filters { display: grid; grid-template-columns: minmax(200px,1fr) repeat(2,minmax(140px,190px)); gap: 10px; padding: 14px 16px; border-bottom: 1px solid #edf1f2; }
 .account-filters .form-control { min-width: 0; }
+.account-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.account-email-resend { min-height: 32px; padding: 0 9px; font-size: 10px; }
+.account-email-resend:disabled { cursor: not-allowed; opacity: .55; }
 .account-delete-button { min-height: 32px; padding: 0 10px; }
 .account-delete-button:disabled { cursor: not-allowed; opacity: .55; }
 .account-role-editor { min-width: 205px; display: grid; grid-template-columns: minmax(110px,1fr) auto; align-items: center; gap: 7px; }

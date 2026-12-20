@@ -80,6 +80,18 @@ async function sendRoleAssignmentEmail(
     console.error("Gmail API rejected a role confirmation email with status:", gmailResponse.status);
     return "Gmail rejected the role confirmation email. Check the Gmail API and sender settings.";
   }
+  let messageId = "";
+  try {
+    const result: unknown = await gmailResponse.json();
+    if (result && typeof result === "object" && "id" in result && typeof result.id === "string") {
+      messageId = result.id;
+    }
+  } catch (error) {
+    console.error("Gmail accepted the role confirmation email, but its message ID could not be read:", error);
+  }
+  console.info("Gmail accepted a role confirmation email.", {
+    messageId: messageId || "unavailable",
+  });
   return null;
 }
 
@@ -121,7 +133,7 @@ Deno.serve(async (request: Request) => {
   const action = body.action;
   const userId = typeof body.userId === "string" ? body.userId : "";
   const password = typeof body.password === "string" ? body.password : "";
-  if (action !== "delete" && action !== "update-role") {
+  if (action !== "delete" && action !== "update-role" && action !== "resend-role-email") {
     return jsonResponse(400, { error: "Choose a supported account action." }, origin);
   }
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId)) {
@@ -145,7 +157,10 @@ Deno.serve(async (request: Request) => {
     return jsonResponse(401, { error: "The administrator session is invalid or expired." }, origin);
   }
   if (userResult.user.id === userId) {
-    return jsonResponse(400, { error: "You cannot delete your own signed-in account." }, origin);
+    const ownAccountError = action === "resend-role-email"
+      ? "You cannot resend a role confirmation email to your own Admin account."
+      : action === "update-role" ? "You cannot change your own Admin role." : "You cannot delete your own signed-in account.";
+    return jsonResponse(400, { error: ownAccountError }, origin);
   }
   const { data: callerProfile, error: callerProfileError } = await caller.from("user_profiles")
     .select("role").eq("id", userResult.user.id).single();
@@ -168,9 +183,41 @@ Deno.serve(async (request: Request) => {
     auth: { persistSession: false, autoRefreshToken: false },
   });
   const { data: targetProfile, error: targetProfileError } = await adminClient.from("user_profiles")
-    .select("role,email,full_name").eq("id", userId).single();
+    .select("role,full_name").eq("id", userId).single();
   if (targetProfileError || !targetProfile) {
     return jsonResponse(404, { error: "The workspace account could not be found." }, origin);
+  }
+  if (action === "resend-role-email") {
+    if (!["user", "guest", "staff", "admin"].includes(targetProfile.role)) {
+      return jsonResponse(400, { error: "Only an account with an assigned role can receive a role confirmation email." }, origin);
+    }
+    const { data: targetAuth, error: targetAuthError } = await adminClient.auth.admin.getUserById(userId);
+    const recipient = targetAuth?.user?.email;
+    if (targetAuthError || !recipient) {
+      console.error("Unable to resolve the account email for a role confirmation resend:", targetAuthError?.message ?? "Email not found");
+      return jsonResponse(502, { error: "The account's registered sign-in email could not be found." }, origin);
+    }
+    let emailError: string | null;
+    try {
+      emailError = await sendRoleAssignmentEmail(
+        Deno.env.get("GMAIL_SENDER") ?? "",
+        recipient,
+        targetProfile.full_name ?? "",
+        targetProfile.role as ApprovedRole,
+        configuredOrigin || "https://caintadptss.publicsafetyandsecurity.com",
+      );
+    } catch (error) {
+      console.error("Role confirmation email resend failed:", error);
+      emailError = "An unexpected email delivery error occurred. Verify the Gmail configuration and retry.";
+    }
+    if (emailError) {
+      return jsonResponse(502, { error: emailError, email_sent: false }, origin);
+    }
+    return jsonResponse(200, {
+      message: "Role confirmation email sent to the account's registered sign-in email.",
+      role: targetProfile.role,
+      email_sent: true,
+    }, origin);
   }
   if (action === "update-role") {
     if (userId === userResult.user.id) {
@@ -191,9 +238,11 @@ Deno.serve(async (request: Request) => {
       }, origin);
     }
 
-    if (!targetProfile.email) {
+    const { data: targetAuth, error: targetAuthError } = await adminClient.auth.admin.getUserById(userId);
+    const recipient = targetAuth?.user?.email;
+    if (targetAuthError || !recipient) {
       return jsonResponse(502, {
-        error: "The role was updated, but this account has no email address for its role confirmation.",
+        error: "The role was updated, but the account's registered sign-in email could not be found.",
         role_updated: true,
         role: updatedProfile.role,
         email_sent: false,
@@ -205,7 +254,7 @@ Deno.serve(async (request: Request) => {
     try {
       emailError = await sendRoleAssignmentEmail(
         Deno.env.get("GMAIL_SENDER") ?? "",
-        targetProfile.email,
+        recipient,
         targetProfile.full_name ?? "",
         updatedProfile.role as ApprovedRole,
         appOrigin,
