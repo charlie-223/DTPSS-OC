@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { mfaAccessState } from "./access.ts";
 
 const headers = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -131,7 +132,24 @@ Deno.serve(async request => {
     return jsonResponse(401, { error: "A valid, email-confirmed account session is required." }, origin);
   }
 
+  const { data: profile, error: profileError } = await admin.from("user_profiles")
+    .select("role,account_status")
+    .eq("id", user.id)
+    .maybeSingle();
+  if (profileError) {
+    console.error("Unable to check account approval before email MFA:", profileError);
+    return jsonResponse(500, { error: "Could not verify account approval before sign-in security." }, origin);
+  }
+  const accessState = mfaAccessState(profile);
+
   if (body.action === "status") {
+    if (accessState !== "eligible") {
+      return jsonResponse(200, {
+        eligible: false,
+        reason: accessState,
+        verified: false,
+      }, origin);
+    }
     const { data: challenge, error } = await admin.from("email_mfa_challenges")
       .select("verified_at,expires_at")
       .eq("user_id", user.id)
@@ -142,7 +160,15 @@ Deno.serve(async request => {
       return jsonResponse(500, { error: "Could not check the email verification status." }, origin);
     }
     const verified = Boolean(challenge?.verified_at);
-    return jsonResponse(200, { verified }, origin);
+    return jsonResponse(200, { eligible: true, verified }, origin);
+  }
+
+  if (accessState !== "eligible") {
+    return jsonResponse(403, {
+      error: accessState === "pending_approval"
+        ? "Your confirmed email is awaiting Admin approval before sign-in security can be completed."
+        : "This account is not approved for workspace access. Contact an Admin.",
+    }, origin);
   }
 
   if (body.action === "send") {

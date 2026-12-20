@@ -124,6 +124,7 @@
   let passwordRecovery = false;
   let authMode = "login";
   let pendingConfirmationEmail = "";
+  let signedOutAuthMessage = null;
   let loginLockTimer = null;
   let signedOutCountdownTimer = null;
   let signedOutScreenActive = false;
@@ -2100,6 +2101,12 @@
         data = emptyData();
         if (signedOutScreenActive) return;
         if (authMode === "account-created") return;
+        if (signedOutAuthMessage) {
+          const message = signedOutAuthMessage;
+          signedOutAuthMessage = null;
+          renderAuth(message, true);
+          return;
+        }
         document.getElementById("app-shell").classList.add("hidden");
         renderAuth("You have been signed out.");
       }
@@ -2180,21 +2187,10 @@
       return;
     }
 
-    const { data: profile, error: profileError } = await supabaseClient.from("user_profiles")
-      .select("id,role").eq("id", session.user.id).maybeSingle();
-    if (profileError || !profile) {
-      console.error("Unable to verify the confirmed signup profile:", profileError || "Profile not found");
-      const { error: signOutError } = await supabaseClient.auth.signOut();
-      if (signOutError) console.error("Unable to clear the confirmed signup session:", signOutError);
-      authMode = "login";
-      renderAuth("Your email is confirmed, but the account profile could not be verified. Please contact the system administrator before signing in.");
-      return;
-    }
-
     pendingConfirmationEmail = email;
     authMode = "account-created";
     const { error: signOutError } = await supabaseClient.auth.signOut({ scope: "local" });
-    const successMessage = "You are now registered. Your email is confirmed. Please wait while an authorized Admin verifies whether you qualify as a Resident or Guest / Non-Resident.";
+    const successMessage = "Your email is confirmed. You are now on the sign-in page. Please wait for an Admin to verify your account and assign your Resident or Guest / Non-Resident role before signing in.";
     window.history.replaceState(null, "", window.location.pathname);
     authMode = "login";
     if (signOutError) {
@@ -2317,6 +2313,25 @@
       let verification;
       try {
         verification = await invokeEmailMfa("status");
+        if (verification.eligible !== true) {
+          pendingEmailMfaSession = null;
+          pendingConfirmationEmail = session.user.email || "";
+          authMode = "login";
+          const message = verification.reason === "pending_approval"
+            ? "Your email is confirmed. Please wait for an Admin to verify your account and assign your Resident or Guest / Non-Resident role before signing in."
+            : "Your account is not approved for workspace access. Please contact an Admin.";
+          signedOutAuthMessage = message;
+          const { error: signOutError } = await supabaseClient.auth.signOut({ scope: "local" });
+          if (signOutError) {
+            signedOutAuthMessage = null;
+            console.error("Unable to end the unapproved sign-in session:", signOutError);
+            renderAuth(message, true);
+          } else if (signedOutAuthMessage === message) {
+            signedOutAuthMessage = null;
+            renderAuth(message, true);
+          }
+          return;
+        }
         if (!verification.verified) {
           const delivery = await invokeEmailMfa("send");
           if (delivery.verified) {
@@ -2331,11 +2346,9 @@
           return;
         }
       } catch (error) {
+        pendingEmailMfaSession = null;
         console.error("Email sign-in verification could not be prepared:", error);
-        renderEmailMfaVerification(
-          session,
-          error.message || "Could not send your security code. Try again."
-        );
+        renderAuth(error.message || "Could not verify account approval or send your security code. Sign in again to retry.");
         return;
       }
       pendingEmailMfaSession = null;
@@ -6343,7 +6356,7 @@
         });
         if (error) throw error;
         if (result.session) {
-          await openWorkspace(result.session);
+          await finishSignupConfirmation(result.session);
           return;
         }
         pendingConfirmationEmail = email;
