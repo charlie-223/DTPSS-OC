@@ -1,4 +1,23 @@
-import { buildAccountRoleEmail } from "./role-email.ts";
+import { buildAccountRoleEmail, shouldSendRoleAssignmentEmail } from "./role-email.ts";
+
+Deno.test("role confirmation is sent after an active role is assigned or changed", () => {
+  const transitions = [
+    ["pending", "user"],
+    ["user", "guest"],
+    ["staff", "admin"],
+  ];
+  if (!transitions.every(([previousRole, nextRole]) => shouldSendRoleAssignmentEmail(previousRole, nextRole))) {
+    throw new Error("Every changed active role must trigger a confirmation email.");
+  }
+});
+
+Deno.test("role confirmation is skipped for pending or unchanged roles", () => {
+  if (shouldSendRoleAssignmentEmail("pending", "pending") ||
+      shouldSendRoleAssignmentEmail("user", "user") ||
+      shouldSendRoleAssignmentEmail("staff", "pending")) {
+    throw new Error("No email should be sent for unchanged or pending roles.");
+  }
+});
 
 Deno.test("role verification email states the approved role and safely encodes user data", () => {
   const raw = buildAccountRoleEmail(

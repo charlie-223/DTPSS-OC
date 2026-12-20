@@ -1,5 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { buildAccountRoleEmail, type ApprovedRole } from "./role-email.ts";
+import { buildAccountRoleEmail, shouldSendRoleAssignmentEmail, type ApprovedRole } from "./role-email.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -182,7 +182,7 @@ Deno.serve(async (request: Request) => {
       console.error("Unable to update workspace account role:", roleError?.message ?? "Profile not found");
       return jsonResponse(400, { error: roleError?.message ?? "The account role could not be updated." }, origin);
     }
-    if (updatedProfile.role === "pending" || targetProfile.role !== "pending") {
+    if (!shouldSendRoleAssignmentEmail(targetProfile.role, updatedProfile.role)) {
       return jsonResponse(200, {
         message: "Workspace account role updated.",
         role: updatedProfile.role,

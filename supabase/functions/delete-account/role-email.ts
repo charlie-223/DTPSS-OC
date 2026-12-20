@@ -1,5 +1,9 @@
 export type ApprovedRole = "user" | "guest" | "staff" | "admin";
 
+export function shouldSendRoleAssignmentEmail(previousRole: string, nextRole: string) {
+  return nextRole !== "pending" && previousRole !== nextRole;
+}
+
 const roleLabels: Record<ApprovedRole, string> = {
   user: "Resident",
   guest: "Guest / Non-Resident",
