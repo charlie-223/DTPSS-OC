@@ -4208,7 +4208,7 @@
         <div class="account-filters"><input class="form-control" type="search" data-account-search placeholder="Search by username or email" aria-label="Search accounts by username or email">
           <select class="form-control" data-account-filter="role" aria-label="Filter accounts by role"><option value="">All roles</option><option value="pending">Pending Verification</option><option value="user">Resident</option><option value="guest">Guest / Non-Resident</option><option value="staff">Staff / Instructor</option><option value="admin">Admin</option></select>
           <select class="form-control" data-account-filter="status" aria-label="Filter accounts by status"><option value="">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option></select></div>
-        <div class="table-wrap"><table><thead><tr><th>Username</th><th>Email</th><th>Role</th><th>Account status</th><th>Last activity</th><th>Joined</th><th>Actions</th></tr></thead><tbody><tr><td colspan="7"><div class="empty-state">Loading workspace accounts…</div></td></tr></tbody></table></div></section>`;
+        <div class="table-wrap"><table class="account-management-table"><thead><tr><th>Username</th><th>Email</th><th>Role</th><th>Account status</th><th>Last activity</th><th>Joined</th><th>Actions</th></tr></thead><tbody><tr><td colspan="7"><div class="empty-state">Loading workspace accounts…</div></td></tr></tbody></table></div></section>`;
     const { data: users, error } = await supabaseClient.from("user_profiles")
       .select("id,email,full_name,role,account_status,last_seen_at,created_at").order("created_at", { ascending: true });
     const tbody = content.querySelector("tbody");
